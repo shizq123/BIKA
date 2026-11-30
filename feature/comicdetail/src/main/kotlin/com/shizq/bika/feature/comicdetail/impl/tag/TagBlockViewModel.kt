@@ -2,7 +2,7 @@ package com.shizq.bika.feature.comicdetail.impl.tag
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.shizq.bika.core.datastore.UserPreferencesDataSource
+import com.shizq.bika.core.data.repository.UserPreferencesRepository
 import com.shizq.bika.core.message.MessageReporter
 import com.shizq.bika.core.message.UiText
 import com.shizq.bika.core.message.reportInfo
@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
 /** 标签屏蔽对话框的业务状态。生命周期由对话框导航 entry 持有。 */
 @HiltViewModel
 class TagBlockViewModel @Inject constructor(
-    private val preferences: UserPreferencesDataSource,
+    private val preferences: UserPreferencesRepository,
     private val messageReporter: MessageReporter,
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(TagBlockUiState())

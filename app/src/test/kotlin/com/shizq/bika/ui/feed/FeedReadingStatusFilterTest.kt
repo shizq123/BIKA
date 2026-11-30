@@ -4,8 +4,14 @@ import androidx.datastore.core.DataStore
 import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingDataEvent
 import androidx.paging.PagingDataPresenter
+import com.shizq.bika.core.data.repository.DataStoreUserPreferencesRepository
+import com.shizq.bika.core.data.repository.NetworkComicsRepository
+import com.shizq.bika.core.data.repository.RoomReadingHistoryRepository
 import com.shizq.bika.core.database.dao.ReadingHistoryDao
 import com.shizq.bika.core.database.model.ChapterProgressEntity
+import com.shizq.bika.core.database.model.ComicLocalStatusRow
+import com.shizq.bika.testing.toLocalStatusRows
+import kotlinx.coroutines.flow.map
 import com.shizq.bika.core.database.model.DetailedHistory
 import com.shizq.bika.core.database.model.ReadingHistoryEntity
 import com.shizq.bika.core.datastore.UserPreferencesDataSource
@@ -261,28 +267,28 @@ class FeedReadingStatusFilterTest {
             }
         }
 
-        private val api = BikaDataSource(client)
+        private val comics = NetworkComicsRepository(BikaDataSource(client))
 
         val vm = FeedViewModel(
-            userPreferencesDataSource = UserPreferencesDataSource(dataStore),
-            historyDao = FakeReadingHistoryDao(historiesFlow),
-            api = api,
+            userPreferences = DataStoreUserPreferencesRepository(UserPreferencesDataSource(dataStore)),
+            readingHistory = RoomReadingHistoryRepository(FakeReadingHistoryDao(historiesFlow)),
+            comics = comics,
             channelPagingSourceFactory = object : ChannelPagingSource.Factory {
                 override fun create(channel: String, sort: SortOrder) =
-                    ChannelPagingSource(api, channel, sort)
+                    ChannelPagingSource(comics, channel, sort)
             },
             knightPagingSourceFactory = object : KnightPagingSource.Factory {
                 override fun create(knightId: String, sort: SortOrder) =
-                    KnightPagingSource(api, knightId, sort)
+                    KnightPagingSource(comics, knightId, sort)
             },
             advancedSearchPagingSourceFactory = object : AdvancedSearchPagingSource.Factory {
                 override fun create(query: String, sort: SortOrder) =
-                    AdvancedSearchPagingSource(api, query, sort)
+                    AdvancedSearchPagingSource(comics, query, sort)
             },
             favouriteComicsPagingSourceFactory = object : FavouriteComicsPagingSource.Factory {
-                override fun create(sort: SortOrder) = FavouriteComicsPagingSource(api, sort)
+                override fun create(sort: SortOrder) = FavouriteComicsPagingSource(comics, sort)
             },
-            recentUpdatesPagingSourceProvider = Provider { RecentUpdatesPagingSource(api) },
+            recentUpdatesPagingSourceProvider = Provider { RecentUpdatesPagingSource(comics) },
             currentAction = DiscoveryAction.Channel("synthetic"),
         )
 
@@ -328,6 +334,7 @@ class FeedReadingStatusFilterTest {
         override suspend fun upsertChapterProgress(progress: ChapterProgressEntity) = Unit
         override suspend fun upsertChapterProgressList(progressList: List<ChapterProgressEntity>) = Unit
         override fun getDetailedHistories(): Flow<List<DetailedHistory>> = historiesFlow
+        override fun observeComicLocalStatuses(): Flow<List<ComicLocalStatusRow>> = historiesFlow.map { it.toLocalStatusRows() }
         override fun getLatestDetailedHistory(): Flow<DetailedHistory?> = flowOf(null)
         override suspend fun getDetailedHistoryById(id: String): DetailedHistory? = null
         override suspend fun updateLastReadAt(id: String, newTimestamp: Instant): Int = 0

@@ -1,7 +1,7 @@
 package com.shizq.bika.core.download.executor
 
 import android.util.Log
-import com.shizq.bika.core.database.model.DownloadErrorCode
+import com.shizq.bika.core.model.download.DownloadErrorCode
 import com.shizq.bika.core.datastore.UserPreferencesDataSource
 import com.shizq.bika.core.download.model.DownloadTask
 import com.shizq.bika.core.download.monitor.NetworkMonitor

@@ -1,6 +1,6 @@
 package com.shizq.bika.core.download.executor
 
-import com.shizq.bika.core.database.model.DownloadErrorCode
+import com.shizq.bika.core.model.download.DownloadErrorCode
 
 sealed interface ChapterDownloadResult {
 

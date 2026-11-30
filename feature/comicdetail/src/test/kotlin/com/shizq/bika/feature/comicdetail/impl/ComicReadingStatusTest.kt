@@ -1,6 +1,6 @@
 package com.shizq.bika.feature.comicdetail.impl
 
-import com.shizq.bika.core.database.model.ChapterProgressEntity
+import com.shizq.bika.core.data.model.ChapterProgress
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -18,7 +18,7 @@ class ComicReadingStatusTest {
     fun `未读到最新章节显示有更新`() {
         assertEquals(
             ComicReadingStatus.HasUpdates,
-            resolveComicReadingStatus(10, listOf(progress(chapterId = 9, currentPage = 20, pageCount = 20))),
+            resolveComicReadingStatus(10, listOf(progress(chapterNumber = 9, currentPage = 20, pageCount = 20))),
         )
     }
 
@@ -26,7 +26,7 @@ class ComicReadingStatusTest {
     fun `读到最新章节末尾显示已读完`() {
         assertEquals(
             ComicReadingStatus.Completed,
-            resolveComicReadingStatus(10, listOf(progress(chapterId = 10, currentPage = 20, pageCount = 20))),
+            resolveComicReadingStatus(10, listOf(progress(chapterNumber = 10, currentPage = 20, pageCount = 20))),
         )
     }
 
@@ -34,7 +34,7 @@ class ComicReadingStatusTest {
     fun `读到最新章节但未读完显示已阅读`() {
         assertEquals(
             ComicReadingStatus.Read,
-            resolveComicReadingStatus(10, listOf(progress(chapterId = 10, currentPage = 3, pageCount = 20))),
+            resolveComicReadingStatus(10, listOf(progress(chapterNumber = 10, currentPage = 3, pageCount = 20))),
         )
     }
 
@@ -45,8 +45,8 @@ class ComicReadingStatusTest {
             resolveComicReadingStatus(
                 10,
                 listOf(
-                    progress(chapterId = 10, currentPage = 20, pageCount = 20),
-                    progress(chapterId = 2, currentPage = 1, pageCount = 20),
+                    progress(chapterNumber = 10, currentPage = 20, pageCount = 20),
+                    progress(chapterNumber = 2, currentPage = 1, pageCount = 20),
                 ),
             ),
         )
@@ -54,7 +54,7 @@ class ComicReadingStatusTest {
 
     @Test
     fun `章节数未知或历史超出当前章节数不误报读完`() {
-        val history = listOf(progress(chapterId = 2, currentPage = 20, pageCount = 20))
+        val history = listOf(progress(chapterNumber = 2, currentPage = 20, pageCount = 20))
         assertEquals(ComicReadingStatus.Read, resolveComicReadingStatus(0, history))
         assertEquals(ComicReadingStatus.Read, resolveComicReadingStatus(1, history))
     }
@@ -74,9 +74,8 @@ class ComicReadingStatusTest {
         assertEquals(ComicReadingStatus.Completed, resolveComicReadingStatus(1, listOf(progress(1, 17, 20))))
     }
 
-    private fun progress(chapterId: Int, currentPage: Int, pageCount: Int) = ChapterProgressEntity(
-        historyId = "comic",
-        chapterId = chapterId,
+    private fun progress(chapterNumber: Int, currentPage: Int, pageCount: Int) = ChapterProgress(
+        chapterNumber = chapterNumber,
         currentPage = currentPage,
         pageCount = pageCount,
         lastReadAt = readAt,

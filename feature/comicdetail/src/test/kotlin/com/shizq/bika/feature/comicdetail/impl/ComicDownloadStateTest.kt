@@ -1,6 +1,6 @@
 package com.shizq.bika.feature.comicdetail.impl
 
-import com.shizq.bika.core.database.model.DownloadStatus
+import com.shizq.bika.core.model.download.DownloadStatus
 import com.shizq.bika.core.download.model.DownloadTask
 import kotlin.test.Test
 import kotlin.test.assertEquals

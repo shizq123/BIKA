@@ -40,14 +40,19 @@ android {
     experimentalProperties["android.experimental.self-instrumenting"] = true
 }
 
+// 默认用 GMD，保证本地与 CI 一致。手头已有设备或模拟器时，可加
+// -Pbika.baselineProfile.useConnectedDevices=true 直接在它上面生成
+// （需要已 root，或 Android 13+）。首页路径只有在已登录的设备上才采集得到。
+val onConnectedDevices = providers.gradleProperty("bika.baselineProfile.useConnectedDevices")
+    .map(String::toBoolean)
+    .getOrElse(false)
+
 baselineProfile {
     // This specifies the managed devices to use that you run the tests on.
     managedDevices.clear()
-    managedDevices += "pixel6Api33"
+    if (!onConnectedDevices) managedDevices += "pixel6Api33"
 
-    // Don't use a connected device but rely on a GMD for consistency between local and CI builds.
-    useConnectedDevices = false
-
+    useConnectedDevices = onConnectedDevices
 }
 
 dependencies {

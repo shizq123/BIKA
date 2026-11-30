@@ -5,8 +5,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
+import com.shizq.bika.core.data.model.ComicDetail
 import com.shizq.bika.core.designsystem.theme.BikaTheme
-import com.shizq.bika.feature.comicdetail.impl.ComicDetail
 
 @Preview(showBackground = true, widthDp = 360)
 @Composable

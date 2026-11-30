@@ -2,7 +2,7 @@ package com.shizq.bika.ui.dashboard
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.shizq.bika.core.datastore.UserPreferencesDataSource
+import com.shizq.bika.core.data.repository.UserPreferencesRepository
 import com.shizq.bika.core.model.Channel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import jakarta.inject.Inject
@@ -13,9 +13,9 @@ import kotlinx.coroutines.launch
 
 @HiltViewModel
 class ChannelSettingsViewModel @Inject constructor(
-    private val userPreferencesDataSource: UserPreferencesDataSource,
+    private val userPreferences: UserPreferencesRepository,
 ) : ViewModel() {
-    val userChannelPreferences = userPreferencesDataSource.userData
+    val userChannelPreferences = userPreferences.userData
         .map { it.dashboard.channels }
         .stateIn(
             viewModelScope,
@@ -25,7 +25,7 @@ class ChannelSettingsViewModel @Inject constructor(
 
     fun saveChannelSettings(finalChannels: List<Channel>) {
         viewModelScope.launch {
-            userPreferencesDataSource.updateChannels(finalChannels)
+            userPreferences.updateChannels(finalChannels)
         }
     }
 }

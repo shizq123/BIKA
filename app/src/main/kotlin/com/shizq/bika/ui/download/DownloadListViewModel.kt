@@ -3,9 +3,10 @@ package com.shizq.bika.ui.download
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.shizq.bika.core.data.repository.DownloadRepository
-import com.shizq.bika.core.database.model.ChapterProgressEntity
-import com.shizq.bika.core.database.model.isCompleted
+import com.shizq.bika.core.data.model.ChapterProgress
+import com.shizq.bika.core.data.model.isCompleted
+import com.shizq.bika.core.data.repository.ReadingHistoryRepository
+import com.shizq.bika.core.download.archive.ComicArchiveManager
 import com.shizq.bika.core.download.domain.DeleteDownloadTaskUseCase
 import com.shizq.bika.core.download.domain.MoveDownloadTaskToFrontUseCase
 import com.shizq.bika.core.download.model.DownloadTask
@@ -36,7 +37,8 @@ class DownloadListViewModel @Inject constructor(
     private val deleteDownloadTaskUseCase: DeleteDownloadTaskUseCase,
     private val moveToFrontUseCase: MoveDownloadTaskToFrontUseCase,
     private val downloadScheduler: DownloadScheduler,
-    private val downloadRepository: DownloadRepository,
+    private val comicArchiveManager: ComicArchiveManager,
+    private val readingHistory: ReadingHistoryRepository,
     private val messageReporter: MessageReporter,
 ) : ViewModel() {
     // ---- 导航状态（单一数据源） ----
@@ -64,10 +66,9 @@ class DownloadListViewModel @Inject constructor(
      * historyId 在当前业务上等同于 comicId
      */
     private val allComicReadSummary: StateFlow<Map<String, ComicReadSummary>> =
-        downloadRepository.getAllChapterProgress()
-            .map { allProgress ->
-                allProgress
-                    .groupBy { it.historyId }
+        readingHistory.chapterProgressByComic
+            .map { progressByComic ->
+                progressByComic
                     .mapValues { (_, progressList) ->
                         val finished = progressList.count { it.isCompleted }
                         val reading = progressList.count { it.pageCount > 0 && !it.isCompleted }
@@ -98,14 +99,14 @@ class DownloadListViewModel @Inject constructor(
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     // ---- 二级：当前选中漫画的章节阅读进度 ----
     /**
-     * 当前选中漫画的章节阅读进度 Map（episodeOrder -> ChapterProgressEntity）
-     * chapterId 写入时即为 chapter.order，与 DownloadTask.episodeOrder 语义一致
+     * 当前选中漫画的章节阅读进度 Map（episodeOrder -> ChapterProgress）
+     * chapterNumber 即章节的 order，与 DownloadTask.episodeOrder 语义一致
      */
-    private val chapterProgressMap: StateFlow<Map<Int, ChapterProgressEntity>> =
+    private val chapterProgressMap: StateFlow<Map<Int, ChapterProgress>> =
         selectedComicId.flatMapLatest { comicId ->
             if (comicId != null) {
-                downloadRepository.getChapterProgressByComic(comicId)
-                    .map { list -> list.associateBy { it.chapterId } }
+                readingHistory.observeChapterProgress(comicId)
+                    .map { list -> list.associateBy { it.chapterNumber } }
             } else {
                 flowOf(emptyMap())
             }
@@ -178,18 +179,18 @@ class DownloadListViewModel @Inject constructor(
             messageReporter.reportError(UiText.of("仅支持导入 .cbz 或 .zip 格式的漫画文件"))
             return
         }
-        downloadRepository.importCbzAsync(uri, fileName)
+        comicArchiveManager.importCbzAsync(uri, fileName)
     }
 
     fun exportToCbz(task: DownloadTask) {
         viewModelScope.launch {
-            downloadRepository.exportToCbzByTask(task)
+            comicArchiveManager.exportToCbzByTask(task)
         }
     }
 
     fun exportMultipleToZip(tasks: List<DownloadTask>, comicTitle: String) {
         viewModelScope.launch {
-            downloadRepository.exportMultipleToZipByTasks(tasks, comicTitle)
+            comicArchiveManager.exportMultipleToZipByTasks(tasks, comicTitle)
         }
     }
 }
@@ -200,7 +201,7 @@ class DownloadListViewModel @Inject constructor(
 data class DownloadTaskWithProgress(
     val task: DownloadTask,
     /** 该章节的阅读进度，null 表示从未阅读过 */
-    val readProgress: ChapterProgressEntity? = null
+    val readProgress: ChapterProgress? = null
 ) {
     val isRead: Boolean get() = readProgress != null
 

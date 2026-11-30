@@ -9,7 +9,7 @@ data class Chapter(
     val updatedAt: String
 )
 
-fun Episode.asExternalModel() = Chapter(
+internal fun Episode.asExternalModel() = Chapter(
     id = id,
     order = order,
     title = title,

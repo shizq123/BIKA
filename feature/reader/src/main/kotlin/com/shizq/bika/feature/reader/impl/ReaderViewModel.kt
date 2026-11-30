@@ -14,8 +14,8 @@ import com.shizq.bika.core.data.model.ChapterCatalog
 import com.shizq.bika.core.data.paging.ChapterMeta
 import com.shizq.bika.core.data.paging.ChapterPage
 import com.shizq.bika.core.data.repository.ChapterRepository
-import com.shizq.bika.core.data.repository.DownloadRepository
-import com.shizq.bika.core.database.model.DownloadStatus
+import com.shizq.bika.core.download.archive.ComicArchiveManager
+import com.shizq.bika.core.model.download.DownloadStatus
 import com.shizq.bika.core.download.repository.DownloadTaskRepository
 import com.shizq.bika.feature.reader.impl.progress.AwaitDataRestoreStrategy
 import com.shizq.bika.feature.reader.impl.progress.ProgressConfig
@@ -48,7 +48,7 @@ import kotlinx.coroutines.withContext
 class ReaderViewModel @AssistedInject constructor(
     savedStateHandle: SavedStateHandle,
     private val chapterRepository: ChapterRepository,
-    private val downloadRepository: DownloadRepository,
+    private val comicArchiveManager: ComicArchiveManager,
     private val downloadTaskRepository: DownloadTaskRepository,
     readerStateMachine: ReaderStateMachine,
     progressStore: ReadingProgressStore,
@@ -121,7 +121,7 @@ class ReaderViewModel @AssistedInject constructor(
                 flow {
                     // 在 IO 线程读取本地图片文件列表
                     val localImages = withContext(Dispatchers.IO) {
-                        downloadRepository.getLocalImages(id, chapterOrder)
+                        comicArchiveManager.getLocalImages(id, chapterOrder)
                     }
                     // 从下载任务记录中获取章节元信息（标题、总页数）
                     val task = downloadTaskRepository

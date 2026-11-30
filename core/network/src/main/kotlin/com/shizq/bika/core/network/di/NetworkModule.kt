@@ -6,10 +6,10 @@ import coil3.ImageLoader
 import coil3.annotation.ExperimentalCoilApi
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.util.DebugLogger
-import com.shizq.bika.core.datastore.UserCredentialsDataSource
-import com.shizq.bika.core.datastore.UserPreferencesDataSource
 import com.shizq.bika.core.network.BikaEndpoints
 import com.shizq.bika.core.network.BuildConfig
+import com.shizq.bika.core.network.DnsSettingsSource
+import com.shizq.bika.core.network.SessionTokenStore
 import com.shizq.bika.core.network.auth.SessionExpiryReason
 import com.shizq.bika.core.network.auth.SessionManager
 import com.shizq.bika.core.network.auth.sessionExpiryPlugin
@@ -39,8 +39,6 @@ import io.ktor.http.withCharset
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.utils.io.charsets.Charsets
 import jakarta.inject.Singleton
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.serialization.json.Json
 import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
@@ -62,8 +60,8 @@ internal object NetworkModule {
     @Singleton
     fun providesHttpClient(
         okHttpClient: OkHttpClient,
-        userCredentialsDataSource: UserCredentialsDataSource,
-        userPreferencesDataSource: UserPreferencesDataSource,
+        tokenStore: SessionTokenStore,
+        dnsSettings: DnsSettingsSource,
         sessionManager: SessionManager,
     ): HttpClient = HttpClient(OkHttp) {
         engine {
@@ -103,13 +101,8 @@ internal object NetworkModule {
             }
         }
         bikaAuth {
-            channel {
-                val activeLine = userPreferencesDataSource.userData.first().network.dns.activeLine
-                appChannelHeaderFor(activeLine)
-            }
-            token {
-                userCredentialsDataSource.userData.firstOrNull()?.token
-            }
+            channel { appChannelHeaderFor(dnsSettings.activeLine()) }
+            token { tokenStore.currentToken() }
         }
     }
 

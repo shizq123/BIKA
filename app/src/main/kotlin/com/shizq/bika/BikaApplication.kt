@@ -9,6 +9,7 @@ import android.util.Log
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
+import com.shizq.bika.core.common.BikaLog
 import com.shizq.bika.core.download.Download
 import com.shizq.bika.core.logging.LoggingConfigurator
 import com.shizq.bika.sync.initializers.Sync
@@ -67,8 +68,9 @@ class BikaApplication : Application(), SingletonImageLoader.Factory {
     private fun initializeLogging() {
         try {
             val logsDir = getLogsDir()
-            LoggingConfigurator.configureLogging(logsDir)
-            com.shizq.bika.core.common.BikaLog.init(this, false)
+            // 「本地日志」开关由 MainActivity 读到偏好后再打开；在那之前只有 ERROR 落盘
+            BikaLog.init(this, false)
+            LoggingConfigurator.configureLogging(logsDir, verboseLogcat = isDebuggable())
             logger.info { "Logging initialized at: ${logsDir.absolutePath}" }
         } catch (e: Exception) {
             Log.e("BikaApplication", "Failed to initialize logging", e)

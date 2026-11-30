@@ -17,6 +17,7 @@ dependencies {
 
     androidTestImplementation(libs.kotlinx.coroutines.test)
 
+    testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
 }

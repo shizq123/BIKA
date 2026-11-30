@@ -1,5 +1,8 @@
 package com.shizq.bika.core.data.repository
 
+import com.shizq.bika.core.data.model.MyComment
+import com.shizq.bika.core.data.model.PagedResult
+import com.shizq.bika.core.data.model.UserNotification
 import com.shizq.bika.core.data.model.UserProfileState
 import com.shizq.bika.core.result.Result
 import kotlinx.coroutines.flow.Flow
@@ -34,4 +37,10 @@ interface UserRepository {
 
     /** 修改密码 */
     suspend fun changePassword(oldPassword: String, newPassword: String)
+
+    /** 当前用户发表过的评论，按页获取。 */
+    suspend fun getMyComments(page: Int): PagedResult<MyComment>
+
+    /** 当前用户收到的通知，按页获取。 */
+    suspend fun getNotifications(page: Int): PagedResult<UserNotification>
 }

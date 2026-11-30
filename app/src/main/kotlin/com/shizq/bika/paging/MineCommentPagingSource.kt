@@ -2,27 +2,25 @@ package com.shizq.bika.paging
 
 import androidx.paging.PagingSource
 import androidx.paging.PagingState
-import com.shizq.bika.core.network.BikaDataSource
-import com.shizq.bika.core.network.model.Comment
-import com.shizq.bika.core.network.model.nextPageKey
+import com.shizq.bika.core.data.model.MyComment
+import com.shizq.bika.core.data.model.nextPageKey
+import com.shizq.bika.core.data.repository.UserRepository
 import jakarta.inject.Inject
 import kotlinx.coroutines.CancellationException
 
 class MineCommentPagingSource @Inject constructor(
-    private val api: BikaDataSource
-) : PagingSource<Int, Comment>() {
-    override suspend fun load(params: LoadParams<Int>): LoadResult<Int, Comment> {
+    private val userRepository: UserRepository
+) : PagingSource<Int, MyComment>() {
+    override suspend fun load(params: LoadParams<Int>): LoadResult<Int, MyComment> {
         val page = params.key ?: 1
 
         return try {
-            val response = api.getMyComments(page)
-
-            val comments = response.comments
+            val result = userRepository.getMyComments(page)
 
             LoadResult.Page(
-                data = comments.docs,
+                data = result.items,
                 prevKey = null,
-                nextKey = comments.nextPageKey(page),
+                nextKey = result.nextPageKey(page),
             )
         } catch (e: CancellationException) {
             throw e
@@ -31,5 +29,5 @@ class MineCommentPagingSource @Inject constructor(
         }
     }
 
-    override fun getRefreshKey(state: PagingState<Int, Comment>): Int? = null
+    override fun getRefreshKey(state: PagingState<Int, MyComment>): Int? = null
 }

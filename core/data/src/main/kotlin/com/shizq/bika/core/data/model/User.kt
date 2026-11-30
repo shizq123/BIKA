@@ -16,7 +16,7 @@ data class User(
     val characters: List<String>
 )
 
-fun UserData.asExternalModel() = User(
+internal fun UserData.asExternalModel() = User(
     id = id,
     name = name,
     gender = gender.value,

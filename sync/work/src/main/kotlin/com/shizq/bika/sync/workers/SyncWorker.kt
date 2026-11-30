@@ -12,15 +12,14 @@ import androidx.work.PeriodicWorkRequest
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkRequest
 import androidx.work.WorkerParameters
-import com.shizq.bika.core.datastore.UserPreferencesDataSource
-import com.shizq.bika.core.network.BikaDataSource
+import com.shizq.bika.core.data.repository.NetworkSettingsRepository
 import com.shizq.bika.sync.initializers.SyncConstraints
 import com.shizq.bika.sync.status.SyncSubscriber
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.withContext
-import okio.IOException
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -33,17 +32,14 @@ internal class SyncWorker @AssistedInject constructor(
     @Assisted private val appContext: Context,
     @Assisted workerParams: WorkerParameters,
     private val syncSubscriber: SyncSubscriber,
-    private val api: BikaDataSource,
-    private val userPreferencesDataSource: UserPreferencesDataSource,
+    private val networkSettings: NetworkSettingsRepository,
 ) : CoroutineWorker(appContext, workerParams) {
     override suspend fun doWork(): Result = withContext(IO) {
         traceAsync("Sync", 0) {
             syncSubscriber.subscribe()
 
             try {
-                val config = api.getBootstrapConfig()
-
-                userPreferencesDataSource.setDns(config.addresses.toSet())
+                networkSettings.refreshBootstrapDns()
                 Result.success()
             } catch (e: CancellationException) {
                 throw e

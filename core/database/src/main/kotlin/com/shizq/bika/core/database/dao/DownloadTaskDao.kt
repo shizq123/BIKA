@@ -5,8 +5,8 @@ import androidx.room.Delete
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Upsert
-import com.shizq.bika.core.database.model.DownloadErrorCode
-import com.shizq.bika.core.database.model.DownloadStatus
+import com.shizq.bika.core.model.download.DownloadErrorCode
+import com.shizq.bika.core.model.download.DownloadStatus
 import com.shizq.bika.core.database.model.DownloadTaskEntity
 import kotlinx.coroutines.flow.Flow
 import kotlin.time.Instant
@@ -277,6 +277,7 @@ interface DownloadTaskDao {
         localPath = :localPath,
         downloadedPages = :totalPages,
         totalPages = :totalPages,
+        progress = 100,
         errorCode = 'NONE',
         errorMessage = '',
         updatedAt = :now,

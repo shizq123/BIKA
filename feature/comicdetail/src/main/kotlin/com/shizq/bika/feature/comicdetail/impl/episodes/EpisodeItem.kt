@@ -18,15 +18,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.shizq.bika.core.database.model.ChapterProgressEntity
-import com.shizq.bika.core.database.model.isCompleted
+import com.shizq.bika.core.data.model.ChapterProgress
+import com.shizq.bika.core.data.model.isCompleted
 
 @Composable
 fun EpisodeItem(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    progress: ChapterProgressEntity? = null
+    progress: ChapterProgress? = null
 ) {
     OutlinedCard(
         onClick = onClick,

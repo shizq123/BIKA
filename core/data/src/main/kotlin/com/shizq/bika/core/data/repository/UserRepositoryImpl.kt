@@ -5,7 +5,13 @@ package com.shizq.bika.core.data.repository
 import com.shizq.bika.core.coroutine.ApplicationScope
 import com.shizq.bika.core.coroutine.FlowRestarter
 import com.shizq.bika.core.coroutine.restartable
+import com.shizq.bika.core.data.model.MyComment
+import com.shizq.bika.core.data.model.PagedResult
+import com.shizq.bika.core.data.model.UserNotification
 import com.shizq.bika.core.data.model.UserProfileState
+import com.shizq.bika.core.data.model.toMyComment
+import com.shizq.bika.core.data.model.toPagedResult
+import com.shizq.bika.core.data.model.toUserNotification
 import com.shizq.bika.core.datastore.UserCredentialsDataSource
 import com.shizq.bika.core.datastore.UserProfileSnapshotDataSource
 import com.shizq.bika.core.model.preferences.UserProfileSnapshot
@@ -77,6 +83,12 @@ class UserRepositoryImpl @Inject constructor(
             userCredentialsDataSource.setPassword(newPassword)
         }
     }
+
+    override suspend fun getMyComments(page: Int): PagedResult<MyComment> =
+        network.getMyComments(page).comments.toPagedResult { it.toMyComment() }
+
+    override suspend fun getNotifications(page: Int): PagedResult<UserNotification> =
+        network.getNotifications(page).notifications.toPagedResult { it.toUserNotification() }
 
     private suspend fun fetchAndCache(): UserProfileState {
         val profile = network.fetchUserProfile().user

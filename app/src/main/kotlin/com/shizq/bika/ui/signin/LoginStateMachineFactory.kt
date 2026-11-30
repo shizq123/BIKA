@@ -6,17 +6,12 @@ import com.freeletics.flowredux2.ChangeableState
 import com.freeletics.flowredux2.ChangedState
 import com.freeletics.flowredux2.FlowReduxStateMachineFactory
 import com.freeletics.flowredux2.initializeWith
-import com.shizq.bika.core.datastore.UserCredentialsDataSource
-import com.shizq.bika.core.network.BikaDataSource
-import com.shizq.bika.core.network.auth.SessionManager
+import com.shizq.bika.core.data.repository.AuthRepository
 import jakarta.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.first
 
 class LoginStateMachineFactory @Inject constructor(
-    private val userCredentialsDataSource: UserCredentialsDataSource,
-    private val api: BikaDataSource,
-    private val sessionManager: SessionManager,
+    private val authRepository: AuthRepository,
 ) : FlowReduxStateMachineFactory<LoginUiState, LoginAction>() {
 
     init {
@@ -67,9 +62,7 @@ class LoginStateMachineFactory @Inject constructor(
                 onActionStartStateMachine<LoginAction.SubmitLogin, AuthState>(
                     stateMachineFactoryBuilder = {
                         AuthenticationStateMachineFactory(
-                            api = api,
-                            userCredentialsDataSource = userCredentialsDataSource,
-                            sessionManager = sessionManager,
+                            authRepository = authRepository,
                             username = snapshot.username,
                             password = snapshot.password,
                             rememberPassword = snapshot.rememberPassword
@@ -105,7 +98,7 @@ class LoginStateMachineFactory @Inject constructor(
     }
 
     private suspend fun ChangeableState<LoginUiState>.loadInitialCredentials(): ChangedState<LoginUiState> {
-        val credentials = userCredentialsDataSource.userData.first()
+        val credentials = authRepository.savedCredentials()
 
         return mutate {
             val newUsername = username.ifEmpty { credentials.username ?: "" }

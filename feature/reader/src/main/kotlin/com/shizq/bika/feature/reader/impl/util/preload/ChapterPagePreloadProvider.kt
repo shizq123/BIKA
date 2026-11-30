@@ -5,8 +5,8 @@ import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.size.Dimension
 import coil3.size.Size
+import com.shizq.bika.core.data.image.asBackgroundPreload
 import com.shizq.bika.core.data.paging.ChapterPage
-import com.shizq.bika.core.network.plugin.preloadRequest
 
 class ChapterPagePreloadProvider(private val context: Context) : PreloadModelProvider<ChapterPage> {
     // 与 ComicItem 保持一致：宽度限制在 2 倍屏幕宽度，防止超宽/超长原图解码进内存导致 OOM
@@ -24,7 +24,7 @@ class ChapterPagePreloadProvider(private val context: Context) : PreloadModelPro
             .memoryCacheKey(item.url)
             .diskCachePolicy(CachePolicy.ENABLED)
             .memoryCachePolicy(CachePolicy.ENABLED)
-            .preloadRequest()
+            .asBackgroundPreload()
             .build()
     }
 }

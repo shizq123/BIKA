@@ -37,7 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
-import com.shizq.bika.core.network.model.Comment
+import com.shizq.bika.core.data.model.MyComment
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.format
@@ -62,7 +62,7 @@ fun MineCommentScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MineCommentContent(
-    comments: LazyPagingItems<Comment>,
+    comments: LazyPagingItems<MyComment>,
     onCardClick: (String) -> Unit,
     onBackClick: () -> Unit
 ) {
@@ -108,14 +108,14 @@ private fun MineCommentContent(
 
 @Composable
 fun MyCommentItem(
-    comment: Comment,
+    comment: MyComment,
     onCardClick: (comicId: String) -> Unit,
     onComicClick: (comicId: String) -> Unit,
     onLikeClick: (commentId: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Card(
-        onClick = { onCardClick(comment.comic.id) },
+        onClick = { onCardClick(comment.comicId) },
         modifier = modifier
             .fillMaxWidth(),
         colors = CardDefaults.cardColors(
@@ -142,7 +142,7 @@ fun MyCommentItem(
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = comment.comic.title,
+                    text = comment.comicTitle,
                     color = MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
@@ -183,7 +183,7 @@ fun MyCommentItem(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = comment.commentsCount.toString(),
+                        text = comment.repliesCount.toString(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.labelMedium
                     )

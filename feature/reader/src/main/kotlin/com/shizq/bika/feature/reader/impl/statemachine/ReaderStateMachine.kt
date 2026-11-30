@@ -4,9 +4,8 @@ package com.shizq.bika.feature.reader.impl.statemachine
 
 import androidx.lifecycle.SavedStateHandle
 import com.freeletics.flowredux2.FlowReduxStateMachineFactory
-import com.shizq.bika.core.data.model.asExternalModel
-import com.shizq.bika.core.database.dao.ReadingHistoryDao
-import com.shizq.bika.core.datastore.UserPreferencesDataSource
+import com.shizq.bika.core.data.repository.ReadingHistoryRepository
+import com.shizq.bika.core.data.repository.UserPreferencesRepository
 import com.shizq.bika.core.model.preferences.UserPreferences
 import com.shizq.bika.feature.reader.impl.layout.ReaderConfig
 import com.shizq.bika.feature.reader.impl.progress.ChapterProgress
@@ -28,8 +27,8 @@ private val logger = KotlinLogging.logger("ReaderProgress")
 
 class ReaderStateMachine @Inject constructor(
     private val savedStateHandle: SavedStateHandle,
-    private val userPreferencesDataSource: UserPreferencesDataSource,
-    private val historyDao: ReadingHistoryDao,
+    private val userPreferences: UserPreferencesRepository,
+    private val readingHistory: ReadingHistoryRepository,
 ) : FlowReduxStateMachineFactory<ReaderUiState, ReaderAction>() {
 
     /**
@@ -46,7 +45,7 @@ class ReaderStateMachine @Inject constructor(
                     // 首帧即与 startPage 并发读取持久化配置，避免先以 preloadCount = 0 / 默认模式进入 Ready 再二次重建
                     val (startPage, preferences) = coroutineScope {
                         val pageDeferred = async { getStartPage(snapshot.id, snapshot.order) }
-                        val prefsDeferred = async { userPreferencesDataSource.userData.first() }
+                        val prefsDeferred = async { userPreferences.userData.first() }
                         pageDeferred.await() to prefsDeferred.await()
                     }
 
@@ -121,42 +120,42 @@ class ReaderStateMachine @Inject constructor(
                     mutate { copy(catalog = it.catalog) }
                 }
                 onActionEffect<ReaderAction.SetReadingMode> {
-                    userPreferencesDataSource.setReadingMode(it.mode)
+                    userPreferences.setReadingMode(it.mode)
                 }
                 onActionEffect<ReaderAction.SetOrientation> {
-                    userPreferencesDataSource.setScreenOrientation(it.orientation)
+                    userPreferences.setScreenOrientation(it.orientation)
                 }
                 onActionEffect<ReaderAction.SetPreloadCount> {
-                    userPreferencesDataSource.setPreloadCount(it.count)
+                    userPreferences.setPreloadCount(it.count)
                 }
                 onActionEffect<ReaderAction.SetTapZoneLayout> {
-                    userPreferencesDataSource.setTapZoneLayout(it.layout)
+                    userPreferences.setTapZoneLayout(it.layout)
                 }
                 onActionEffect<ReaderAction.SetVolumeKeyNavigation> {
-                    userPreferencesDataSource.setIsVolumeKeyNavigation(it.enable)
+                    userPreferences.setIsVolumeKeyNavigation(it.enable)
                 }
                 onActionEffect<ReaderAction.SetEyeCareEnabled> {
-                    userPreferencesDataSource.setEyeCareEnabled(it.enable)
+                    userPreferences.setEyeCareEnabled(it.enable)
                 }
                 onActionEffect<ReaderAction.SetEyeCareDarkness> {
-                    userPreferencesDataSource.setEyeCareDarkness(it.darkness)
+                    userPreferences.setEyeCareDarkness(it.darkness)
                 }
                 onActionEffect<ReaderAction.SetAutoScrollEnabled> {
-                    userPreferencesDataSource.setAutoScrollEnabled(it.enable)
+                    userPreferences.setAutoScrollEnabled(it.enable)
                 }
                 onActionEffect<ReaderAction.SetAutoScrollSpeed> {
-                    userPreferencesDataSource.setAutoScrollSpeed(it.speed)
+                    userPreferences.setAutoScrollSpeed(it.speed)
                 }
                 onActionEffect<ReaderAction.SetBookSpreadsMode> {
-                    userPreferencesDataSource.setBookSpreadsMode(it.mode)
+                    userPreferences.setBookSpreadsMode(it.mode)
                 }
                 onActionEffect<ReaderAction.SetMagnifierEnabled> {
-                    userPreferencesDataSource.setMagnifierEnabled(it.enable)
+                    userPreferences.setMagnifierEnabled(it.enable)
                 }
                 onActionEffect<ReaderAction.SetStatusBarCapsuleEnabled> {
-                    userPreferencesDataSource.setStatusBarCapsuleEnabled(it.enable)
+                    userPreferences.setStatusBarCapsuleEnabled(it.enable)
                 }
-                collectWhileInState(userPreferencesDataSource.userData) {
+                collectWhileInState(userPreferences.userData) {
                     mutate { copy(config = it.toReaderConfig()) }
                 }
 
@@ -191,10 +190,7 @@ class ReaderStateMachine @Inject constructor(
 
     private suspend fun getStartPage(historyId: String, chapterOrder: Int): Int {
         return withContext(Dispatchers.IO) {
-            val history = historyDao.getDetailedHistoryById(historyId)
-
-            val progress =
-                history?.asExternalModel()?.progressList?.find { it.chapterNumber == chapterOrder }
+            val progress = readingHistory.getChapterProgress(historyId, chapterOrder)
             val startPage = progress?.currentPage ?: 0
             logger.debug { "恢复进度: comic=$historyId 章节=$chapterOrder 找到进度=${progress != null} DB进度=${progress?.currentPage}/${progress?.pageCount} 起始页=$startPage" }
             startPage

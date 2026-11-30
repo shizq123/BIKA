@@ -4,6 +4,8 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.shizq.bika.core.model.download.DownloadErrorCode
+import com.shizq.bika.core.model.download.DownloadStatus
 import kotlin.time.Instant
 
 @Entity(

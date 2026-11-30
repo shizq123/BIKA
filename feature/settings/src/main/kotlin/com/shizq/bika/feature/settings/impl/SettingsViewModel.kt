@@ -4,12 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.shizq.bika.core.common.BikaLog
 import com.shizq.bika.core.coroutine.ApplicationScope
+import com.shizq.bika.core.data.repository.AuthRepository
+import com.shizq.bika.core.data.repository.ImageCacheRepository
+import com.shizq.bika.core.data.repository.UserPreferencesRepository
 import com.shizq.bika.core.data.repository.UserRepository
-import com.shizq.bika.core.datastore.UserCredentialsDataSource
-import com.shizq.bika.core.datastore.UserPreferencesDataSource
 import com.shizq.bika.core.message.MessageReporter
 import com.shizq.bika.core.model.theme.DarkThemeConfig
-import com.shizq.bika.core.network.image.ImageCacheManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.oshai.kotlinlogging.KotlinLogging
 import jakarta.inject.Inject
@@ -19,7 +19,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -31,13 +30,13 @@ import java.util.Locale
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     @ApplicationScope private val scope: CoroutineScope,
-    private val userPreferencesDataSource: UserPreferencesDataSource,
-    private val userCredentialsDataSource: UserCredentialsDataSource,
+    private val userPreferences: UserPreferencesRepository,
+    private val authRepository: AuthRepository,
     private val userRepository: UserRepository,
-    private val imageCacheManager: ImageCacheManager,
+    private val imageCache: ImageCacheRepository,
     private val messageReporter: MessageReporter,
 ) : ViewModel() {
-    val settingsUiState = userPreferencesDataSource.userData.map {
+    val settingsUiState = userPreferences.userData.map {
         SettingsUiState.Success(
             darkThemeConfig = it.theme.darkThemeConfig,
             autoCheckIn = it.app.autoCheckIn,
@@ -71,66 +70,65 @@ class SettingsViewModel @Inject constructor(
      */
     fun logout() {
         scope.launch {
-            userCredentialsDataSource.setToken(null)
+            authRepository.logout()
             runCatching { userRepository.clearUserProfileSnapshot() }
                 .onFailure { logger.warn(it) { "登出时清理资料缓存失败" } }
         }
     }
 
-    suspend fun getAuthToken(): String? =
-        userCredentialsDataSource.userData.firstOrNull()?.token?.takeIf { it.isNotBlank() }
+    suspend fun getAuthToken(): String? = authRepository.currentToken()
 
     fun updateDarkThemeConfig(config: DarkThemeConfig) {
         viewModelScope.launch {
-            userPreferencesDataSource.setDarkThemeConfig(config)
+            userPreferences.setDarkThemeConfig(config)
         }
     }
 
     fun updateAutoCheckIn(enabled: Boolean) {
         viewModelScope.launch {
-            userPreferencesDataSource.setAutoCheckIn(enabled)
+            userPreferences.setAutoCheckIn(enabled)
         }
     }
 
     fun updateFontScale(scale: Float) {
         viewModelScope.launch {
-            userPreferencesDataSource.setFontScale(scale)
+            userPreferences.setFontScale(scale)
         }
     }
 
     fun updateIsLoggingEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            userPreferencesDataSource.setIsLoggingEnabled(enabled)
+            userPreferences.setIsLoggingEnabled(enabled)
         }
     }
 
     fun updateSecureScreenEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            userPreferencesDataSource.setSecureScreenEnabled(enabled)
+            userPreferences.setSecureScreenEnabled(enabled)
         }
     }
 
     fun updateUsePredictiveBack(enabled: Boolean) {
         viewModelScope.launch {
-            userPreferencesDataSource.setUsePredictiveBack(enabled)
+            userPreferences.setUsePredictiveBack(enabled)
         }
     }
 
     fun updateDownloadOverWifiOnly(enabled: Boolean) {
         viewModelScope.launch {
-            userPreferencesDataSource.setDownloadOverWifiOnly(enabled)
+            userPreferences.setDownloadOverWifiOnly(enabled)
         }
     }
 
     fun updateContinuousScrollEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            userPreferencesDataSource.setContinuousScrollEnabled(enabled)
+            userPreferences.setContinuousScrollEnabled(enabled)
         }
     }
 
     fun updateMaxConcurrentDownloads(count: Int) {
         viewModelScope.launch {
-            userPreferencesDataSource.setMaxConcurrentDownloads(count)
+            userPreferences.setMaxConcurrentDownloads(count)
         }
     }
 
@@ -164,7 +162,7 @@ class SettingsViewModel @Inject constructor(
      */
     fun updateCacheSize() {
         viewModelScope.launch {
-            val size = imageCacheManager.diskCacheSize()
+            val size = imageCache.diskCacheSize()
             _cacheSize.value = formatBytes(size)
         }
     }
@@ -174,7 +172,7 @@ class SettingsViewModel @Inject constructor(
      */
     fun clearCache() {
         viewModelScope.launch {
-            imageCacheManager.clear()
+            imageCache.clear()
             updateCacheSize()
         }
     }

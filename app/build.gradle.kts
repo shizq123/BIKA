@@ -143,6 +143,10 @@ dependencies {
 
     implementation(libs.flowredux)
 
+    // Baseline Profile 的生产者。缺了这一行，generateReleaseBaselineProfile 不会运行
+    // :benchmarks 里的任何生成器，只会空跑并打印 variantHasNoBaselineProfileDependency 警告
+    baselineProfile(projects.benchmarks)
+
     // 测试框架依赖：仅测试作用域，避免打进 release APK
     testImplementation(kotlin("test"))
     testImplementation(kotlin("test-junit"))
@@ -152,6 +156,11 @@ dependencies {
     testImplementation(libs.ktor.client.mock)
     testImplementation(libs.ktor.client.content.negotiation)
     testImplementation(libs.ktor.serialization.kotlinx.json)
+    // 测试把真实的 data 层实现接到假的 HTTP 引擎与内存存储上，需要直接构造底层数据源。
+    // 仅测试作用域：生产代码仍然只能经由 Repository 接口访问这些模块
+    testImplementation(projects.core.database)
+    testImplementation(projects.core.datastore)
+    testImplementation(projects.core.network)
 
     // Compose UI 交互测试（instrumented）
     androidTestImplementation(libs.androidx.compose.ui.test)

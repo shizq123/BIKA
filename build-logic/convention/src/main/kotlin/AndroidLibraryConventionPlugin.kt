@@ -32,6 +32,9 @@ class AndroidLibraryConventionPlugin : Plugin<Project> {
                 "implementation"(libs.findLibrary("androidx.tracing.ktx").get())
 
                 "implementation"(libs.findLibrary("kotlin.logging").get())
+                // kotlin-logging 在 Android 上经 SLF4J 输出，但不会传递引入 slf4j-api；
+                // 缺了它，任何触达 KotlinLogging 的代码（含单元测试）都会 NoClassDefFoundError
+                "runtimeOnly"(libs.findLibrary("slf4j.api").get())
             }
         }
     }

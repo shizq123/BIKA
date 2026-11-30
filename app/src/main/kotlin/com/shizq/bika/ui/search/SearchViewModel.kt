@@ -3,9 +3,8 @@ package com.shizq.bika.ui.search
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.shizq.bika.core.data.repository.ComicsRepository
 import com.shizq.bika.core.data.repository.RecentSearchRepository
-import com.shizq.bika.core.network.BikaDataSource
-import com.shizq.bika.core.network.model.KeywordsData
 import com.shizq.bika.core.result.Result
 import com.shizq.bika.core.result.asResult
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -19,23 +18,23 @@ import kotlinx.coroutines.launch
 
 @HiltViewModel
 class SearchViewModel @Inject constructor(
-    private val networkApi: BikaDataSource,
+    private val comics: ComicsRepository,
     private val recentSearchRepository: RecentSearchRepository,
     private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
     private val recentSearchesFlow = recentSearchRepository.getRecentSearchQueries(limit = 256)
-    private val keywordsResultFlow: Flow<Result<KeywordsData>> = flow {
-        emit(networkApi.getKeywords())
+    private val hotKeywordsFlow: Flow<Result<List<String>>> = flow {
+        emit(comics.getHotKeywords())
     }.asResult()
 
     val searchQuery = savedStateHandle.getStateFlow(key = SEARCH_QUERY, initialValue = "")
 
     val recentSearchQueriesUiState = combine(
-        keywordsResultFlow,
+        hotKeywordsFlow,
         recentSearchesFlow
     ) { keywordsResult, recentSearches ->
         val hotKeywords = if (keywordsResult is Result.Success) {
-            keywordsResult.data.keywords
+            keywordsResult.data
         } else {
             emptyList()
         }

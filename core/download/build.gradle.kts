@@ -10,9 +10,15 @@ android {
 }
 
 dependencies {
+    // DownloadTask 的公开字段用到 core:model 的 DownloadStatus / DownloadErrorCode
+    api(projects.core.common)
+    api(projects.core.model)
+
     implementation(projects.core.database)
     implementation(projects.core.datastore)
     implementation(projects.core.network)
+
+    implementation(libs.androidx.core.ktx)
 
     api(libs.kotlinx.datetime)
 

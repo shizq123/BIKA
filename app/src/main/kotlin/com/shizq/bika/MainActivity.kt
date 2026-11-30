@@ -25,7 +25,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.metrics.performance.JankStats
 import com.shizq.bika.MainActivityUiState.Loading
 import com.shizq.bika.MainActivityUiState.Success
-import com.shizq.bika.core.datastore.UserPreferencesDataSource
+import com.shizq.bika.core.data.repository.UserPreferencesRepository
 import com.shizq.bika.core.designsystem.theme.BikaTheme
 import com.shizq.bika.core.message.MessageSource
 import com.shizq.bika.core.ui.composition.LocalWindow
@@ -51,7 +51,7 @@ class MainActivity : ComponentActivity() {
     lateinit var lazyStats: Lazy<JankStats>
 
     @Inject
-    lateinit var userPreferencesDataSource: UserPreferencesDataSource
+    lateinit var userPreferences: UserPreferencesRepository
 
     @Inject
     lateinit var messageSource: MessageSource
@@ -63,7 +63,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         lifecycleScope.launch {
-            userPreferencesDataSource.userData
+            userPreferences.userData
                 .map { it.network.isLoggingEnabled }
                 .distinctUntilChanged()
                 .collect { enabled ->
@@ -75,7 +75,7 @@ class MainActivity : ComponentActivity() {
         }
 
         lifecycleScope.launch {
-            userPreferencesDataSource.userData
+            userPreferences.userData
                 .map { it.app.secureScreenEnabled }
                 .distinctUntilChanged()
                 .collect { enabled ->
@@ -152,7 +152,7 @@ class MainActivity : ComponentActivity() {
 
                         is Success -> {
                             val appState = rememberAppState(messageSource)
-                            val userData by userPreferencesDataSource.userData.collectAsStateWithLifecycle(
+                            val userData by userPreferences.userData.collectAsStateWithLifecycle(
                                 null
                             )
                             val usePredictiveBack = userData?.app?.predictiveBackEnabled ?: false

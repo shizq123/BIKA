@@ -1,8 +1,8 @@
 package com.shizq.bika.core.network.plugin
 
 import com.shizq.bika.core.coroutine.ApplicationScope
-import com.shizq.bika.core.datastore.UserPreferencesDataSource
 import com.shizq.bika.core.network.BikaEndpoints
+import com.shizq.bika.core.network.DnsSettingsSource
 import io.github.oshai.kotlinlogging.KotlinLogging
 import jakarta.inject.Inject
 import jakarta.inject.Singleton
@@ -21,7 +21,7 @@ private val logger = KotlinLogging.logger("DirectDns")
 @OptIn(ExperimentalAtomicApi::class)
 @Singleton
 class DirectDns @Inject constructor(
-    private val userPreferencesDataSource: UserPreferencesDataSource,
+    private val dnsSettings: DnsSettingsSource,
     @ApplicationScope private val scope: CoroutineScope,
 ) : Dns {
     private val apiIpsRef = AtomicReference<List<InetAddress>>(emptyList())
@@ -29,12 +29,10 @@ class DirectDns @Inject constructor(
 
     init {
         scope.launch(Dispatchers.IO) {
-            userPreferencesDataSource.userData
-                .distinctUntilChanged { old, new ->
-                    old.network.dns.apiDnsHosts == new.network.dns.apiDnsHosts && old.network.dns.imageDnsHosts == new.network.dns.imageDnsHosts
-                }
-                .collect { userData ->
-                    val apiIps = userData.network.dns.apiDnsHosts.mapNotNull { ip ->
+            dnsSettings.directDnsHosts
+                .distinctUntilChanged()
+                .collect { hosts ->
+                    val apiIps = hosts.apiHosts.mapNotNull { ip ->
                         try {
                             InetAddress.getByName(ip)
                         } catch (e: UnknownHostException) {
@@ -42,7 +40,7 @@ class DirectDns @Inject constructor(
                             null
                         }
                     }
-                    val imageIps = userData.network.dns.imageDnsHosts.mapNotNull { ip ->
+                    val imageIps = hosts.imageHosts.mapNotNull { ip ->
                         try {
                             InetAddress.getByName(ip)
                         } catch (e: UnknownHostException) {

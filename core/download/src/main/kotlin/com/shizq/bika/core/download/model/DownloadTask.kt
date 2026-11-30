@@ -1,7 +1,7 @@
 package com.shizq.bika.core.download.model
 
-import com.shizq.bika.core.database.model.DownloadErrorCode
-import com.shizq.bika.core.database.model.DownloadStatus
+import com.shizq.bika.core.model.download.DownloadErrorCode
+import com.shizq.bika.core.model.download.DownloadStatus
 import kotlin.time.Instant
 
 data class DownloadTask(

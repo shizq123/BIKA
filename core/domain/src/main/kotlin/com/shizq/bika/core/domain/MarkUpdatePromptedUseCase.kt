@@ -1,14 +1,14 @@
 package com.shizq.bika.core.domain
 
-import com.shizq.bika.core.datastore.UpdatePreferenceDataSource
+import com.shizq.bika.core.data.repository.UpdatePromptRepository
 import javax.inject.Inject
 
 class MarkUpdatePromptedUseCase @Inject constructor(
-    private val updatePreferenceDataSource: UpdatePreferenceDataSource,
+    private val updatePrompts: UpdatePromptRepository,
 ) {
 
     suspend operator fun invoke() {
-        updatePreferenceDataSource.setLastPromptTimeMillis(
+        updatePrompts.setLastPromptTimeMillis(
             timeMillis = System.currentTimeMillis(),
         )
     }

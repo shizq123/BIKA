@@ -9,19 +9,26 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 崩溃日志与日志文件管理（clearLogs/getLogFile 等）。
+ * 日志文件的唯一写入者，同时负责日志文件管理（clearLogs/getLogFile 等）。
  *
- * 常规业务日志已迁移到 KotlinLogging（见各模块 logger 定义），
- * 此处保留的是 KotlinLogging 没有等价能力的部分：
- * 进程崩溃同步落盘、日志文件清理与定向导出。
+ * 业务代码统一用 KotlinLogging（见各模块 logger 定义）；它经 SLF4J 落到
+ * `:core:logging` 的 provider，最终转发到这里。因此「本地日志」开关
+ * （[init] 的 enabled）对所有日志生效：关闭时只有 ERROR 落盘，其余只进 logcat。
  */
 object BikaLog {
+
+    /** 单个日志文件的上限；超过后轮转为 [PREVIOUS_LOG_FILE_NAME]，只保留一份历史。 */
+    internal const val MAX_LOG_FILE_BYTES = 2L * 1024 * 1024
+    internal const val PREVIOUS_LOG_FILE_NAME = "app-prev.log"
 
     @Volatile
     private var logFile: File? = null
 
     @Volatile
     private var isLoggingEnabled: Boolean = false
+
+    /** 「本地日志」开关是否打开；关闭时 DEBUG/INFO/WARN 不落盘。 */
+    val isFileLoggingEnabled: Boolean get() = isLoggingEnabled
 
     private val lock = Any()
     private val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.getDefault())
@@ -47,12 +54,12 @@ object BikaLog {
         }
     }
 
-    fun d(tag: String, message: String) {
+    fun d(tag: String, message: String, throwable: Throwable? = null) {
         try {
-            Log.d(tag, message)
+            Log.d(tag, message, throwable)
         } catch (_: Exception) {}
         if (isLoggingEnabled) {
-            writeLog("DEBUG", tag, message)
+            writeLog("DEBUG", tag, message, throwable)
         }
     }
 
@@ -72,12 +79,12 @@ object BikaLog {
         }
     }
 
-    fun i(tag: String, message: String) {
+    fun i(tag: String, message: String, throwable: Throwable? = null) {
         try {
-            Log.i(tag, message)
+            Log.i(tag, message, throwable)
         } catch (_: Exception) {}
         if (isLoggingEnabled) {
-            writeLog("INFO", tag, message)
+            writeLog("INFO", tag, message, throwable)
         }
     }
 
@@ -93,6 +100,7 @@ object BikaLog {
         val targetFile = logFile ?: return
         synchronized(lock) {
             try {
+                rotateIfOversized(targetFile)
                 val timeStr = dateFormat.format(Date())
                 val logLine = buildString {
                     append(timeStr).append(" [").append(level).append("] [").append(tag).append("]: ").append(message).append("\n")
@@ -115,6 +123,21 @@ object BikaLog {
                     Log.e("BikaLog", "Failed to write log", e)
                 } catch (_: Exception) {}
             }
+        }
+    }
+
+    /**
+     * 文件超过 [MAX_LOG_FILE_BYTES] 时轮转：当前文件改名为历史文件（覆盖上一份），
+     * 之后的写入会新建 app.log。没有这一步，开着日志开关的设备上文件会无界增长。
+     * 调用方必须持有 [lock]。
+     */
+    private fun rotateIfOversized(targetFile: File) {
+        if (targetFile.length() <= MAX_LOG_FILE_BYTES) return
+        val previous = File(targetFile.parentFile, PREVIOUS_LOG_FILE_NAME)
+        previous.delete()
+        if (!targetFile.renameTo(previous)) {
+            // 改名失败（极少见）时退化为截断，宁可丢历史也不能让文件继续涨
+            FileOutputStream(targetFile, false).close()
         }
     }
 

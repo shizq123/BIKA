@@ -1,11 +1,11 @@
 package com.shizq.bika.core.domain
 
-import com.shizq.bika.core.datastore.UpdatePreferenceDataSource
+import com.shizq.bika.core.data.repository.UpdatePromptRepository
 import com.shizq.bika.core.model.AppUpdateRelease
 import javax.inject.Inject
 
 class ShouldShowUpdateUseCase @Inject constructor(
-    private val updatePreferenceDataSource: UpdatePreferenceDataSource,
+    private val updatePrompts: UpdatePromptRepository,
 ) {
 
     suspend operator fun invoke(
@@ -20,13 +20,13 @@ class ShouldShowUpdateUseCase @Inject constructor(
             return true
         }
 
-        val ignoredVersionCode = updatePreferenceDataSource.getIgnoredVersionCode()
+        val ignoredVersionCode = updatePrompts.getIgnoredVersionCode()
 
         if (ignoredVersionCode == release.versionCode) {
             return false
         }
 
-        val lastPromptTime = updatePreferenceDataSource.getLastPromptTimeMillis()
+        val lastPromptTime = updatePrompts.getLastPromptTimeMillis()
 
         if (lastPromptTime != null) {
             val now = System.currentTimeMillis()

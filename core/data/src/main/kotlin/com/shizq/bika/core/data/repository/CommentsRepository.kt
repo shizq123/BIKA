@@ -1,6 +1,7 @@
 package com.shizq.bika.core.data.repository
 
 import com.shizq.bika.core.data.model.Comment
+import com.shizq.bika.core.data.model.PagedResult
 
 /**
  * 漫画评论的数据入口。
@@ -25,6 +26,18 @@ interface CommentsRepository {
      * 置顶区保留上一次的值）。
      */
     suspend fun getCommentPage(comicId: String, page: Int): CommentPage
+
+    /** 某条评论下的回复，按页获取。 */
+    suspend fun getReplyPage(commentId: String, page: Int): PagedResult<Comment>
+
+    /** 在漫画下发表一条评论。 */
+    suspend fun postComment(comicId: String, content: String)
+
+    /** 回复某条评论。[commentId] 是被回复的根评论 id。 */
+    suspend fun postReply(commentId: String, content: String)
+
+    /** 切换某条评论的点赞状态。 */
+    suspend fun toggleLike(commentId: String)
 }
 
 /**
@@ -44,7 +57,7 @@ data class CommentPage(
 
 /**
  * 单向分页（`prevKey` 恒为 null）的下一页 key，规则与
- * [com.shizq.bika.core.network.model.nextPageKey] 一致：
+ * [com.shizq.bika.core.data.model.nextPageKey] 一致：
  * 除了 `page >= totalPages`，空页也必须终止——`totalPages` 来自服务端且不保证
  * 与实际数据自洽，只看它的话一旦虚高，Paging 会对着空页一路 append。
  *

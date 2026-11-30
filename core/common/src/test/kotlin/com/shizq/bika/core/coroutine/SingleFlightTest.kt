@@ -1,10 +1,13 @@
 package com.shizq.bika.core.coroutine
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
@@ -14,7 +17,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /**
- * 按 key 合流并发请求。1
+ * 按 key 合流并发请求。
  *
  * 这个类存在的动机是"同一份响应被两个消费者各取一半、导致同一个 GET 打两遍"，
  * 所以"并发只发一次"和"请求结束后不复用旧结果"这两条是它的核心契约，
@@ -22,11 +25,24 @@ import kotlin.test.assertTrue
  */
 class SingleFlightTest {
 
+    /**
+     * 承载共享请求的 scope：沿用测试调度器（虚拟时间照常工作），但 Job 独立于 runTest。
+     *
+     * 不能直接传 TestScope 本身：SingleFlight 会在传入的 Job 下挂一个常驻的
+     * SupervisorJob 子作用域，runTest 结束时要等所有子 Job 完成，而它永远不会完成，
+     * 于是每个用例都空等 1 分钟后以 UncompletedCoroutinesError 失败。
+     *
+     * 刻意用普通 Job 而非 SupervisorJob：这样「请求失败不会取消传入的 scope」
+     * 验证的仍是 SingleFlight 自己的隔离，而不是调用方碰巧传了 SupervisorJob。
+     */
+    private fun TestScope.flightScope(): CoroutineScope =
+        CoroutineScope(coroutineContext + Job())
+
     @Test
     fun `并发调用同一 key 只执行一次`() = runTest {
         val calls = AtomicInteger(0)
         val gate = CompletableDeferred<Unit>()
-        val singleFlight = SingleFlight<String, Int>(this)
+        val singleFlight = SingleFlight<String, Int>(flightScope())
 
         val block: suspend () -> Int = {
             calls.incrementAndGet()
@@ -51,7 +67,7 @@ class SingleFlightTest {
     @Test
     fun `不同 key 各自执行`() = runTest {
         val calls = AtomicInteger(0)
-        val singleFlight = SingleFlight<String, Int>(this)
+        val singleFlight = SingleFlight<String, Int>(flightScope())
 
         val a = async { singleFlight.run("k1") { calls.incrementAndGet() } }
         val b = async { singleFlight.run("k2") { calls.incrementAndGet() } }
@@ -65,7 +81,7 @@ class SingleFlightTest {
     @Test
     fun `请求结束后不复用结果`() = runTest {
         val calls = AtomicInteger(0)
-        val singleFlight = SingleFlight<String, Int>(this)
+        val singleFlight = SingleFlight<String, Int>(flightScope())
         val block: suspend () -> Int = { calls.incrementAndGet() }
 
         // 刻意串行：合流窗口只覆盖"请求在途"这段时间。
@@ -78,7 +94,7 @@ class SingleFlightTest {
 
     @Test
     fun `完成后登记被摘除`() = runTest {
-        val singleFlight = SingleFlight<String, Int>(this)
+        val singleFlight = SingleFlight<String, Int>(flightScope())
 
         singleFlight.run("k") { 1 }
         advanceUntilIdle()
@@ -90,19 +106,23 @@ class SingleFlightTest {
     @Test
     fun `失败传播给所有等待者且不留下登记`() = runTest {
         val gate = CompletableDeferred<Unit>()
-        val singleFlight = SingleFlight<String, Int>(this)
+        val singleFlight = SingleFlight<String, Int>(flightScope())
         val block: suspend () -> Int = {
             gate.await()
             throw IllegalStateException("boom")
         }
 
-        val a = async { singleFlight.run("k", block) }
-        val b = async { singleFlight.run("k", block) }
-        advanceUntilIdle()
-        gate.complete(Unit)
+        // supervisorScope：async 失败会取消父 Job，直接挂在 TestScope 下会让
+        // 整个用例以 "boom" 失败，轮不到下面的 assertFailsWith 去接
+        supervisorScope {
+            val a = async { singleFlight.run("k", block) }
+            val b = async { singleFlight.run("k", block) }
+            advanceUntilIdle()
+            gate.complete(Unit)
 
-        assertFailsWith<IllegalStateException> { a.await() }
-        assertFailsWith<IllegalStateException> { b.await() }
+            assertFailsWith<IllegalStateException> { a.await() }
+            assertFailsWith<IllegalStateException> { b.await() }
+        }
         advanceUntilIdle()
 
         // 失败的 Deferred 留在表里会让后来者 await 到同一个异常，
@@ -113,7 +133,7 @@ class SingleFlightTest {
     @Test
     fun `失败后下一次调用重新执行`() = runTest {
         val calls = AtomicInteger(0)
-        val singleFlight = SingleFlight<String, Int>(this)
+        val singleFlight = SingleFlight<String, Int>(flightScope())
 
         assertFailsWith<IllegalStateException> {
             singleFlight.run("k") {
@@ -133,7 +153,7 @@ class SingleFlightTest {
     fun `一个调用者取消不影响其他调用者`() = runTest {
         // 关键场景：Paging 重建分页源会取消它那边的 load，
         // 而置顶评论仍在等同一个请求。共享请求挂在独立 scope 上才不会被带走
-        val singleFlight = SingleFlight<String, Int>(this)
+        val singleFlight = SingleFlight<String, Int>(flightScope())
         val gate = CompletableDeferred<Unit>()
         val block: suspend () -> Int = {
             gate.await()
@@ -154,7 +174,7 @@ class SingleFlightTest {
     fun `全部调用者取消后共享请求仍然跑完并摘除登记`() = runTest {
         // 共享请求挂在独立 scope 上，没人等了它也会跑完并自行摘除登记。
         // 这是刻意的取舍：宁可多跑一次，也不让"取消其中一方"变成另一方的失败
-        val singleFlight = SingleFlight<String, Int>(this)
+        val singleFlight = SingleFlight<String, Int>(flightScope())
         val started = CompletableDeferred<Unit>()
         val finished = CompletableDeferred<Unit>()
 
@@ -180,8 +200,9 @@ class SingleFlightTest {
         // 取消父 Job 是另一回事，两者同时发生。
         // SingleFlight 内部必须插一层 SupervisorJob 把失败隔断，否则传入
         // viewModelScope 时，一次评论请求失败会让该 ViewModel 后续所有协程停摆。
-        val singleFlight = SingleFlight<String, Int>(this)
-        val outerJob = coroutineContext[Job]
+        val scope = flightScope()
+        val singleFlight = SingleFlight<String, Int>(scope)
+        val outerJob = scope.coroutineContext[Job]
 
         assertFailsWith<IllegalStateException> {
             singleFlight.run("k") { throw IllegalStateException("boom") }

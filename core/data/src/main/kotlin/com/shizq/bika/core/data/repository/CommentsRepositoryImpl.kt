@@ -1,7 +1,10 @@
 package com.shizq.bika.core.data.repository
 
 import com.shizq.bika.core.coroutine.ApplicationScope
+import com.shizq.bika.core.data.model.Comment
+import com.shizq.bika.core.data.model.PagedResult
 import com.shizq.bika.core.data.model.asExternalModel
+import com.shizq.bika.core.data.model.toPagedResult
 import com.shizq.bika.core.network.BikaDataSource
 import com.shizq.bika.core.network.model.Type
 import jakarta.inject.Inject
@@ -49,6 +52,21 @@ class CommentsRepositoryImpl @Inject constructor(
         self?.invokeOnCompletion { inFlight.remove(key, self) }
 
         return deferred.await()
+    }
+
+    override suspend fun getReplyPage(commentId: String, page: Int): PagedResult<Comment> =
+        network.getCommentReplies(commentId, page).comments.toPagedResult { it.asExternalModel() }
+
+    override suspend fun postComment(comicId: String, content: String) {
+        network.postComment(Type.COMIC, comicId, content)
+    }
+
+    override suspend fun postReply(commentId: String, content: String) {
+        network.postCommentReply(commentId, content)
+    }
+
+    override suspend fun toggleLike(commentId: String) {
+        network.toggleCommentLike(commentId)
     }
 
     private suspend fun fetchPage(comicId: String, page: Int): CommentPage {

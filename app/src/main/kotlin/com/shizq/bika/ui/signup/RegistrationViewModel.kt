@@ -2,21 +2,20 @@ package com.shizq.bika.ui.signup
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.shizq.bika.core.datastore.UserCredentialsDataSource
-import com.shizq.bika.core.network.BikaDataSource
+import com.shizq.bika.core.data.repository.AuthRepository
+import com.shizq.bika.core.data.repository.RegistrationForm
+import com.shizq.bika.core.data.repository.RegistrationOutcome
+import com.shizq.bika.core.data.repository.SecurityAnswer
 import dagger.hilt.android.lifecycle.HiltViewModel
 import jakarta.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.int
-import kotlinx.serialization.json.jsonPrimitive
 
 @HiltViewModel
 class RegistrationViewModel @Inject constructor(
-    private val api: BikaDataSource,
-    private val userCredentialsDataSource: UserCredentialsDataSource,
+    private val authRepository: AuthRepository,
 ) : ViewModel() {
     val registrationState = MutableStateFlow<RegistrationUiState>(RegistrationUiState.None)
     val basicInfoState = BasicInfoState()
@@ -38,33 +37,27 @@ class RegistrationViewModel @Inject constructor(
                 return@launch
             }
 
-            // 2. 防御性安全提取，绝不触发 IndexOutOfBoundsException
-            val q1 = questions.getOrNull(0)
-            val q2 = questions.getOrNull(1)
-            val q3 = questions.getOrNull(2)
-
             try {
-                val data = api.signUp(
-                    email = basicInfoData.email,
-                    password = basicInfoData.password,
-                    name = basicInfoData.nickname,
-                    birthday = personalData.birthday,
-                    gender = personalData.gender,
-                    question1 = q1?.question.orEmpty(),
-                    answer1 = q1?.answer.orEmpty(),
-                    question2 = q2?.question.orEmpty(),
-                    answer2 = q2?.answer.orEmpty(),
-                    question3 = q3?.question.orEmpty(),
-                    answer3 = q3?.answer.orEmpty(),
+                // 成功后的用户名/密码保存（供登录页预填）由仓储负责
+                val outcome = authRepository.register(
+                    RegistrationForm(
+                        username = basicInfoData.email,
+                        password = basicInfoData.password,
+                        nickname = basicInfoData.nickname,
+                        birthday = personalData.birthday,
+                        gender = personalData.gender,
+                        // 只取前 3 组：服务端固定 3 个密保问题
+                        securityQuestions = questions.take(3).map {
+                            SecurityAnswer(question = it.question, answer = it.answer)
+                        },
+                    ),
                 )
-                val code = data["code"]?.jsonPrimitive?.int
-                if (code == 200) {
-                    userCredentialsDataSource.setUsername(basicInfoData.email)
-                    userCredentialsDataSource.setPassword(basicInfoData.password)
-                    registrationState.update { RegistrationUiState.Success }
-                } else {
-                    val msg = data["message"]?.jsonPrimitive?.content ?: "注册失败"
-                    registrationState.update { RegistrationUiState.Error(msg) }
+                when (outcome) {
+                    RegistrationOutcome.Success ->
+                        registrationState.update { RegistrationUiState.Success }
+
+                    is RegistrationOutcome.Rejected ->
+                        registrationState.update { RegistrationUiState.Error(outcome.message) }
                 }
             } catch (e: CancellationException) {
                 throw e

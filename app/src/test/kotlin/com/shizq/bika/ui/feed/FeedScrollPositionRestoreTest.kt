@@ -31,8 +31,16 @@ import androidx.navigation3.runtime.result.rememberResultEventBusNavEntryDecorat
 import androidx.navigation3.scene.DialogSceneStrategy
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import androidx.navigation3.ui.NavDisplay
+import com.shizq.bika.core.data.repository.ComicsRepository
+import com.shizq.bika.core.data.repository.DataStoreUserPreferencesRepository
+import com.shizq.bika.core.data.repository.NetworkComicsRepository
+import com.shizq.bika.core.data.repository.RoomReadingHistoryRepository
+import com.shizq.bika.core.data.repository.UserPreferencesRepository
 import com.shizq.bika.core.database.dao.ReadingHistoryDao
 import com.shizq.bika.core.database.model.ChapterProgressEntity
+import com.shizq.bika.core.database.model.ComicLocalStatusRow
+import com.shizq.bika.testing.toLocalStatusRows
+import kotlinx.coroutines.flow.map
 import com.shizq.bika.core.database.model.DetailedHistory
 import com.shizq.bika.core.database.model.ReadingHistoryEntity
 import com.shizq.bika.core.datastore.UserPreferencesDataSource
@@ -172,7 +180,7 @@ class FeedScrollPositionRestoreTest {
     fun `返回首帧数据尚未到达时不被空态钳位待数据就绪后恢复原位置`() {
         val gate = CompletableDeferred<Unit>()
         var delaySecondSession = false
-        val preferences = UserPreferencesDataSource(InMemoryDataStore(continuous = false))
+        val preferences = DataStoreUserPreferencesRepository(UserPreferencesDataSource(InMemoryDataStore(continuous = false)))
         val historyDao = FakeReadingHistoryDao()
         val engine = MockEngine(MockEngineConfig().apply {
             requestHandlers.add { request ->
@@ -184,8 +192,8 @@ class FeedScrollPositionRestoreTest {
             }
         })
         val client = createMockClient(engine)
-        val api = BikaDataSource(client)
-        var currentVm = createViewModel(preferences, historyDao, api, DiscoveryAction.Channel("test"))
+        val comics = NetworkComicsRepository(BikaDataSource(client))
+        var currentVm = createViewModel(preferences, historyDao, comics, DiscoveryAction.Channel("test"))
         lateinit var backStack: NavBackStack<NavKey>
 
         try {
@@ -246,7 +254,7 @@ class FeedScrollPositionRestoreTest {
             composeRule.waitUntil(5_000L) { !hasListNode() }
             currentVm.viewModelScope.cancel()
             delaySecondSession = true
-            currentVm = createViewModel(preferences, historyDao, api, DiscoveryAction.Channel("test"))
+            currentVm = createViewModel(preferences, historyDao, comics, DiscoveryAction.Channel("test"))
 
             // 返回列表：首帧数据尚未到达，展示加载覆盖层但 LazyColumn 保持 0 项不钳位位置。
             // 加载态包含无限旋转的 CircularProgressIndicator，需先关闭 autoAdvance 手动推进帧。
@@ -284,10 +292,10 @@ class FeedScrollPositionRestoreTest {
         nextPage: Boolean,
         scrollTarget: Int,
         historyDao: FakeReadingHistoryDao = FakeReadingHistoryDao(),
-        onInDetail: (UserPreferencesDataSource) -> Unit = {},
+        onInDetail: (UserPreferencesRepository) -> Unit = {},
         onAfterReturn: () -> Unit = {},
     ) {
-        val preferences = UserPreferencesDataSource(InMemoryDataStore(continuous = continuous))
+        val preferences = DataStoreUserPreferencesRepository(UserPreferencesDataSource(InMemoryDataStore(continuous = continuous)))
         val engine = MockEngine(MockEngineConfig().apply {
             requestHandlers.add { request ->
                 val page = requireNotNull(request.url.parameters["page"]).toInt()
@@ -295,9 +303,9 @@ class FeedScrollPositionRestoreTest {
             }
         })
         val client = createMockClient(engine)
-        val api = BikaDataSource(client)
+        val comics = NetworkComicsRepository(BikaDataSource(client))
         val action = DiscoveryAction.Channel("test")
-        val vm = createViewModel(preferences, historyDao, api, action)
+        val vm = createViewModel(preferences, historyDao, comics, action)
         lateinit var backStack: NavBackStack<NavKey>
 
         try {
@@ -418,27 +426,27 @@ class FeedScrollPositionRestoreTest {
     }
 
     private fun createViewModel(
-        preferences: UserPreferencesDataSource,
+        preferences: UserPreferencesRepository,
         historyDao: ReadingHistoryDao,
-        api: BikaDataSource,
+        comics: ComicsRepository,
         action: DiscoveryAction,
     ) = FeedViewModel(
-        userPreferencesDataSource = preferences,
-        historyDao = historyDao,
-        api = api,
+        userPreferences = preferences,
+        readingHistory = RoomReadingHistoryRepository(historyDao),
+        comics = comics,
         channelPagingSourceFactory = object : ChannelPagingSource.Factory {
-            override fun create(channel: String, sort: SortOrder) = ChannelPagingSource(api, channel, sort)
+            override fun create(channel: String, sort: SortOrder) = ChannelPagingSource(comics, channel, sort)
         },
         knightPagingSourceFactory = object : KnightPagingSource.Factory {
-            override fun create(knightId: String, sort: SortOrder) = KnightPagingSource(api, knightId, sort)
+            override fun create(knightId: String, sort: SortOrder) = KnightPagingSource(comics, knightId, sort)
         },
         advancedSearchPagingSourceFactory = object : AdvancedSearchPagingSource.Factory {
-            override fun create(query: String, sort: SortOrder) = AdvancedSearchPagingSource(api, query, sort)
+            override fun create(query: String, sort: SortOrder) = AdvancedSearchPagingSource(comics, query, sort)
         },
         favouriteComicsPagingSourceFactory = object : FavouriteComicsPagingSource.Factory {
-            override fun create(sort: SortOrder) = FavouriteComicsPagingSource(api, sort)
+            override fun create(sort: SortOrder) = FavouriteComicsPagingSource(comics, sort)
         },
-        recentUpdatesPagingSourceProvider = Provider { RecentUpdatesPagingSource(api) },
+        recentUpdatesPagingSourceProvider = Provider { RecentUpdatesPagingSource(comics) },
         currentAction = action,
     )
 
@@ -462,6 +470,7 @@ class FeedScrollPositionRestoreTest {
         override suspend fun upsertChapterProgress(progress: ChapterProgressEntity) = Unit
         override suspend fun upsertChapterProgressList(progressList: List<ChapterProgressEntity>) = Unit
         override fun getDetailedHistories(): Flow<List<DetailedHistory>> = histories
+        override fun observeComicLocalStatuses(): Flow<List<ComicLocalStatusRow>> = histories.map { it.toLocalStatusRows() }
         override fun getLatestDetailedHistory(): Flow<DetailedHistory?> = flowOf(null)
         override suspend fun getDetailedHistoryById(id: String): DetailedHistory? = null
         override suspend fun updateLastReadAt(id: String, newTimestamp: Instant): Int = 0

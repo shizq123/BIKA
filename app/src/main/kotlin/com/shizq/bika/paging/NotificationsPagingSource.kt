@@ -2,26 +2,25 @@ package com.shizq.bika.paging
 
 import androidx.paging.PagingSource
 import androidx.paging.PagingState
-import com.shizq.bika.core.network.BikaDataSource
-import com.shizq.bika.core.network.model.NotificationDoc
-import com.shizq.bika.core.network.model.nextPageKey
+import com.shizq.bika.core.data.model.UserNotification
+import com.shizq.bika.core.data.model.nextPageKey
+import com.shizq.bika.core.data.repository.UserRepository
 import jakarta.inject.Inject
 import kotlinx.coroutines.CancellationException
 
 class NotificationsPagingSource @Inject constructor(
-    private val api: BikaDataSource
-) : PagingSource<Int, NotificationDoc>() {
-    override suspend fun load(params: LoadParams<Int>): LoadResult<Int, NotificationDoc> {
+    private val userRepository: UserRepository
+) : PagingSource<Int, UserNotification>() {
+    override suspend fun load(params: LoadParams<Int>): LoadResult<Int, UserNotification> {
         val page = params.key ?: 1
 
         return try {
-            val response = api.getNotifications(page)
-            val notifications = response.notifications
+            val result = userRepository.getNotifications(page)
 
             LoadResult.Page(
-                data = notifications.docs,
+                data = result.items,
                 prevKey = null,
-                nextKey = notifications.nextPageKey(page),
+                nextKey = result.nextPageKey(page),
             )
         } catch (e: CancellationException) {
             throw e
@@ -30,5 +29,5 @@ class NotificationsPagingSource @Inject constructor(
         }
     }
 
-    override fun getRefreshKey(state: PagingState<Int, NotificationDoc>): Int? = null
+    override fun getRefreshKey(state: PagingState<Int, UserNotification>): Int? = null
 }

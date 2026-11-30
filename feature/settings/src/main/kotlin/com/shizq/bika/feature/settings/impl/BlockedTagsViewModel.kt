@@ -2,7 +2,7 @@ package com.shizq.bika.feature.settings.impl
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.shizq.bika.core.datastore.UserPreferencesDataSource
+import com.shizq.bika.core.data.repository.UserPreferencesRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -13,10 +13,10 @@ import javax.inject.Inject
 
 @HiltViewModel
 class BlockedTagsViewModel @Inject constructor(
-    private val userPreferencesDataSource: UserPreferencesDataSource
+    private val userPreferences: UserPreferencesRepository
 ) : ViewModel() {
 
-    val blockedTags: StateFlow<Set<String>> = userPreferencesDataSource.userData
+    val blockedTags: StateFlow<Set<String>> = userPreferences.userData
         .map { it.filter.blockedTags }
         .stateIn(
             scope = viewModelScope,
@@ -28,13 +28,13 @@ class BlockedTagsViewModel @Inject constructor(
         val trimmed = tag.trim()
         if (trimmed.isBlank()) return
         viewModelScope.launch {
-            userPreferencesDataSource.addBlockedTag(trimmed)
+            userPreferences.addBlockedTag(trimmed)
         }
     }
 
     fun removeBlockedTag(tag: String) {
         viewModelScope.launch {
-            userPreferencesDataSource.removeBlockedTag(tag)
+            userPreferences.removeBlockedTag(tag)
         }
     }
 }

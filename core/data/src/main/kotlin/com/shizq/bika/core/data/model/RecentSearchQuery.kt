@@ -9,7 +9,7 @@ data class RecentSearchQuery(
     val queriedDate: Instant = Clock.System.now(),
 )
 
-fun RecentSearchQueryEntity.asExternalModel() = RecentSearchQuery(
+internal fun RecentSearchQueryEntity.asExternalModel() = RecentSearchQuery(
     query = query,
     queriedDate = queriedDate,
 )
