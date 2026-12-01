@@ -31,6 +31,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.junit.After
 import org.junit.Test
 import java.util.concurrent.ConcurrentHashMap
@@ -378,6 +379,9 @@ class UserCredentialsDataSourceTest {
                             sequence < highestSeen -> staleReads.incrementAndGet()
                             else -> highestSeen = sequence
                         }
+                        // 假存储读 token 不会挂起：不主动让出的话，读取方会一直占住
+                        // Dispatchers.Default 的线程，写入方在只有两个 CPU 的 CI 上永远排不上队
+                        yield()
                     }
                 }
             }
