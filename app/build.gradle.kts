@@ -66,6 +66,14 @@ android {
         unitTests.isIncludeAndroidResources = true
     }
 
+    androidResources {
+        // 应用自带文案只有中文，其余语言全部来自 AppCompat / Material / Coil 等库。
+        // 只保留中文（简/繁/港）；库里的其它语言变体在 resources.arsc 里是按语言
+        // 整块存储、无法再压缩的体积，对中文用户没有价值，删掉后会回退到库的英文默认值。
+        // 注意 aapt2 的 -c 参数要求 region 用 `r` 前缀（zh-rCN），不能写 zh-CN。
+        localeFilters += setOf("zh-rCN", "zh-rTW", "zh-rHK")
+    }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -77,6 +85,9 @@ android {
             excludes += "/META-INF/NOTICE.txt"
             excludes += "/META-INF/notice.txt"
             excludes += "/META-INF/ASL2.0"
+            // 各依赖 AAR 里逐份重复的 LICENSE.txt（每个 10 KB，共 9 份约 32 KB 压缩体积）。
+            // 只保留根目录的一份 NOTICE，许可证信息不会丢。
+            excludes += "META-INF/**/LICENSE.txt"
         }
     }
 }
