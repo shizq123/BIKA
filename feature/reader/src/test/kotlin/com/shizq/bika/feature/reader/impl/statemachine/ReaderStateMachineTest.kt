@@ -3,8 +3,11 @@ package com.shizq.bika.feature.reader.impl.statemachine
 import androidx.datastore.core.DataStore
 import androidx.lifecycle.SavedStateHandle
 import com.freeletics.flowredux2.initializeWith
+import com.shizq.bika.core.data.repository.DataStoreUserPreferencesRepository
+import com.shizq.bika.core.data.repository.RoomReadingHistoryRepository
 import com.shizq.bika.core.database.dao.ReadingHistoryDao
 import com.shizq.bika.core.database.model.ChapterProgressEntity
+import com.shizq.bika.core.database.model.ComicLocalStatusRow
 import com.shizq.bika.core.database.model.DetailedHistory
 import com.shizq.bika.core.database.model.ReadingHistoryEntity
 import com.shizq.bika.core.datastore.UserPreferencesDataSource
@@ -40,8 +43,8 @@ class ReaderStateMachineTest {
         )
         val machineFactory = ReaderStateMachine(
             savedStateHandle = SavedStateHandle(),
-            userPreferencesDataSource = preferences,
-            historyDao = EmptyReadingHistoryDao,
+            userPreferences = DataStoreUserPreferencesRepository(preferences),
+            readingHistory = RoomReadingHistoryRepository(EmptyReadingHistoryDao),
         )
         machineFactory.initializeWith { ReaderUiState.Initializing(id = "comic-1", order = 1) }
 
@@ -72,6 +75,7 @@ class ReaderStateMachineTest {
         override suspend fun upsertChapterProgress(progress: ChapterProgressEntity) = Unit
         override suspend fun upsertChapterProgressList(progressList: List<ChapterProgressEntity>) = Unit
         override fun getDetailedHistories(): Flow<List<DetailedHistory>> = MutableStateFlow(emptyList())
+        override fun observeComicLocalStatuses(): Flow<List<ComicLocalStatusRow>> = MutableStateFlow(emptyList())
         override fun getLatestDetailedHistory(): Flow<DetailedHistory?> = MutableStateFlow(null)
         override suspend fun getDetailedHistoryById(id: String): DetailedHistory? = null
         override suspend fun updateLastReadAt(id: String, newTimestamp: Instant): Int = 0

@@ -50,10 +50,10 @@ import androidx.lifecycle.viewModelScope
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import com.shizq.bika.core.data.repository.ImageCacheRepository
 import com.shizq.bika.core.download.domain.DeleteDownloadTaskUseCase
 import com.shizq.bika.core.download.model.DownloadTask
 import com.shizq.bika.core.download.repository.DownloadTaskRepository
-import com.shizq.bika.core.network.image.ImageCacheManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -89,7 +89,7 @@ class StorageManagerViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val downloadTaskRepository: DownloadTaskRepository,
     private val deleteDownloadTaskUseCase: DeleteDownloadTaskUseCase,
-    private val imageCacheManager: ImageCacheManager,
+    private val imageCache: ImageCacheRepository,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(StorageState())
@@ -111,7 +111,7 @@ class StorageManagerViewModel @Inject constructor(
         }
     }
 
-    private suspend fun getCoilCacheSize(): Long = imageCacheManager.diskCacheSize()
+    private suspend fun getCoilCacheSize(): Long = imageCache.diskCacheSize()
 
     private suspend fun getDownloadsInfo(): Pair<Long, List<OfflineComicItem>> =
         withContext(Dispatchers.IO) {
@@ -169,7 +169,7 @@ class StorageManagerViewModel @Inject constructor(
     fun clearCoilCache() {
         viewModelScope.launch {
             _state.value = _state.value.copy(isClearing = true)
-            imageCacheManager.clear()
+            imageCache.clear()
             _state.value = _state.value.copy(
                 coilCacheSize = 0L,
                 isClearing = false

@@ -49,7 +49,7 @@ import coil3.request.ImageRequest
 import coil3.request.error
 import coil3.request.placeholder
 import com.shizq.bika.R
-import com.shizq.bika.core.network.model.NotificationDoc
+import com.shizq.bika.core.data.model.UserNotification
 import com.shizq.bika.ui.comment.mine.formatUtcString
 
 @Composable
@@ -69,7 +69,7 @@ fun NotificationsScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NotificationsContent(
-    notifications: LazyPagingItems<NotificationDoc>,
+    notifications: LazyPagingItems<UserNotification>,
     onComicClick: (String) -> Unit,
     onBackClick: () -> Unit
 ) {
@@ -188,7 +188,7 @@ private fun NotificationsContent(
 
 @Composable
 fun NotificationItem(
-    notification: NotificationDoc,
+    notification: UserNotification,
     onComicClick: (comicId: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -216,7 +216,7 @@ fun NotificationItem(
                 modifier = Modifier.size(44.dp),
                 contentAlignment = Alignment.Center
             ) {
-                val avatarUrl = notification.sender?.avatar?.originalImageUrl
+                val avatarUrl = notification.sender?.avatarUrl
 
                 AsyncImage(
                     model = ImageRequest.Builder(context)
@@ -232,7 +232,7 @@ fun NotificationItem(
                 )
 
                 // 头像框 / 立绘挂件
-                notification.sender?.character?.let { characterUrl ->
+                notification.sender?.characterUrl?.let { characterUrl ->
                     if (characterUrl.isNotEmpty()) {
                         AsyncImage(
                             model = ImageRequest.Builder(context)
@@ -259,10 +259,10 @@ fun NotificationItem(
                 ) {
                     Text(
                         text = notification.sender?.name
-                            ?: (if (notification.system) "系统" else "匿名"),
+                            ?: (if (notification.isSystem) "系统" else "匿名"),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = if (notification.system) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                        color = if (notification.isSystem) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                     )
 
                     // 称号/头衔
@@ -283,7 +283,7 @@ fun NotificationItem(
                     }
 
                     // 系统消息角标
-                    if (notification.system) {
+                    if (notification.isSystem) {
                         Text(
                             text = "SYSTEM",
                             style = MaterialTheme.typography.labelSmall,
@@ -317,8 +317,7 @@ fun NotificationItem(
             }
 
             // 右侧：如有封面展示封面
-            notification.cover?.let { coverMedia ->
-                val coverUrl = coverMedia.originalImageUrl
+            notification.coverUrl?.let { coverUrl ->
                 if (coverUrl.isNotEmpty()) {
                     Spacer(modifier = Modifier.width(12.dp))
                     AsyncImage(

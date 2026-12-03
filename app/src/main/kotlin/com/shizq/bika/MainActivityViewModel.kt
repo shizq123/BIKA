@@ -2,8 +2,8 @@ package com.shizq.bika
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.shizq.bika.core.datastore.UserCredentialsDataSource
-import com.shizq.bika.core.datastore.UserPreferencesDataSource
+import com.shizq.bika.core.data.repository.AuthRepository
+import com.shizq.bika.core.data.repository.UserPreferencesRepository
 import com.shizq.bika.core.message.MessageReporter
 import com.shizq.bika.core.model.theme.DarkThemeConfig
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -17,16 +17,15 @@ import kotlinx.coroutines.launch
 
 @HiltViewModel
 class MainActivityViewModel @Inject constructor(
-    private val userCredentialsDataSource: UserCredentialsDataSource,
-    userPreferencesDataSource: UserPreferencesDataSource,
+    private val authRepository: AuthRepository,
+    userPreferences: UserPreferencesRepository,
     private val messageReporter: MessageReporter,
 ) : ViewModel() {
-    private val loginStateFlow = userCredentialsDataSource.userData
-        .map { !it.token.isNullOrBlank() }
+    private val loginStateFlow = authRepository.isLoggedIn
 
-    private val themeConfigFlow = userPreferencesDataSource.userData
+    private val themeConfigFlow = userPreferences.userData
         .map { it.theme.darkThemeConfig }
-    private val fontScaleFlow = userPreferencesDataSource.userData
+    private val fontScaleFlow = userPreferences.userData
         .map { it.app.fontScale }
 
     val uiState: StateFlow<MainActivityUiState> = combine(
@@ -60,7 +59,7 @@ class MainActivityViewModel @Inject constructor(
             // 先清提示：排队中的消息可能带着指向已登出账号的 action，
             // 切回认证图后弹出来既无意义也可能触发对已失效会话的调用
             messageReporter.clear()
-            userCredentialsDataSource.setToken(null)
+            authRepository.logout()
         }
     }
 }

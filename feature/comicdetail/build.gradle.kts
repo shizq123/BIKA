@@ -9,6 +9,8 @@ android {
 
 dependencies {
     implementation(projects.core.domain)
+    // 此前靠 domain -> data -> download 的 api 传递才编译得过，现在显式声明
+    implementation(projects.core.download)
 
     implementation(libs.androidx.paging.compose)
     implementation(libs.coil.compose)

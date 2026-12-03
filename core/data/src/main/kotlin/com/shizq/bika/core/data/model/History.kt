@@ -3,6 +3,7 @@ package com.shizq.bika.core.data.model
 import com.shizq.bika.core.database.model.ChapterProgressEntity
 import com.shizq.bika.core.database.model.DetailedHistory
 import com.shizq.bika.core.database.model.ReadingHistoryEntity
+import com.shizq.bika.core.database.model.isChapterCompleted
 import kotlin.time.Instant
 
 data class DetailedReadingHistory(
@@ -36,6 +37,11 @@ data class ReadingHistory(
     val isFavourited: Boolean = false
 )
 
+/**
+ * 某一章的阅读进度。
+ *
+ * @property chapterNumber 章节序号（即章节的 order），不是章节 id
+ */
 data class ChapterProgress(
     val chapterNumber: Int,
     val currentPage: Int,
@@ -47,10 +53,14 @@ data class ChapterProgress(
  * 是否判定为已读完该章节（当总页数 > 0 且阅读至最后 3 页或以上时）。
  */
 val ChapterProgress.isCompleted: Boolean
-    get() = pageCount > 0 && currentPage >= (pageCount - 3).coerceAtLeast(0)
+    get() = isChapterFinished(currentPage = currentPage, pageCount = pageCount)
+
+/** 「读完一章」的判定：总页数已知，且读到最后 3 页以内。 */
+fun isChapterFinished(currentPage: Int, pageCount: Int): Boolean =
+    isChapterCompleted(currentPage = currentPage, pageCount = pageCount)
 
 
-fun ReadingHistoryEntity.asExternalModel(): ReadingHistory {
+internal fun ReadingHistoryEntity.asExternalModel(): ReadingHistory {
     return ReadingHistory(
         id = this.id,
         title = this.title,
@@ -66,7 +76,7 @@ fun ReadingHistoryEntity.asExternalModel(): ReadingHistory {
     )
 }
 
-fun ChapterProgressEntity.asExternalModel(): ChapterProgress {
+internal fun ChapterProgressEntity.asExternalModel(): ChapterProgress {
     return ChapterProgress(
         chapterNumber = this.chapterId,
         currentPage = this.currentPage,
@@ -75,7 +85,7 @@ fun ChapterProgressEntity.asExternalModel(): ChapterProgress {
     )
 }
 
-fun DetailedHistory.asExternalModel(): DetailedReadingHistory {
+internal fun DetailedHistory.asExternalModel(): DetailedReadingHistory {
     return DetailedReadingHistory(
         history = this.history.asExternalModel(),
         progressList = this.progressList.map { it.asExternalModel() }

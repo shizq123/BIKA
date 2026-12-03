@@ -6,22 +6,16 @@ import com.freeletics.flowredux2.ChangeableState
 import com.freeletics.flowredux2.ChangedState
 import com.freeletics.flowredux2.FlowReduxStateMachineFactory
 import com.freeletics.flowredux2.initializeWith
-import com.shizq.bika.core.datastore.UserCredentialsDataSource
-import com.shizq.bika.core.network.BikaDataSource
-import com.shizq.bika.core.network.auth.SessionManager
-import com.shizq.bika.core.network.model.LoginResult
+import com.shizq.bika.core.data.repository.AuthRepository
+import com.shizq.bika.core.data.repository.LoginOutcome
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import kotlin.coroutines.cancellation.CancellationException
 
 class AuthenticationStateMachineFactory(
-    private val api: BikaDataSource,
-    private val userCredentialsDataSource: UserCredentialsDataSource,
-    private val sessionManager: SessionManager,
+    private val authRepository: AuthRepository,
     private val username: String,
     private val password: String,
     private val rememberPassword: Boolean
@@ -41,25 +35,14 @@ class AuthenticationStateMachineFactory(
                 return override { AuthState.Error("账号和密码不能为空") }
             }
 
-            when (val loginResult = api.login(username, password)) {
-                is LoginResult.Success -> {
-                    // 三次写入用 NonCancellable 保护：登录成功后用户往往立刻被导航走，
-                    // 状态机随之取消。若在 setToken 之后、setUsername 之前被打断，
-                    // 会留下"已登录但用户名缺失"的半截状态。
-                    withContext(NonCancellable) {
-                        userCredentialsDataSource.setToken(loginResult.token)
-                        userCredentialsDataSource.setUsername(username)
-                        userCredentialsDataSource.setPassword(if (rememberPassword) password else null)
-                    }
-                    // 重置会话终止闸门，使本次会话再次过期时仍能被处理
-                    sessionManager.onAuthenticated()
-                    override { AuthState.Success }
-                }
+            // 凭证落盘与会话闸门重置都在仓储里完成（且不受调用方取消影响）
+            when (val outcome = authRepository.login(username, password, rememberPassword)) {
+                LoginOutcome.Success -> override { AuthState.Success }
 
-                is LoginResult.Rejected -> {
-                    val errorMsg = when (loginResult.reason) {
+                is LoginOutcome.Rejected -> {
+                    val errorMsg = when (outcome.reason) {
                         "invalid email or password" -> "用户名或密码错误"
-                        else -> loginResult.reason
+                        else -> outcome.reason
                     }
                     override { AuthState.Error(errorMsg) }
                 }

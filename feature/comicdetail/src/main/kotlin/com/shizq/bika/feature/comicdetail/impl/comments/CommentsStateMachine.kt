@@ -4,11 +4,9 @@ package com.shizq.bika.feature.comicdetail.impl.comments
 
 import com.freeletics.flowredux2.FlowReduxStateMachineFactory
 import com.freeletics.flowredux2.initializeWith
+import com.shizq.bika.core.coroutine.runCatchingApi
 import com.shizq.bika.core.data.model.Comment
 import com.shizq.bika.core.data.repository.CommentsRepository
-import com.shizq.bika.core.network.BikaDataSource
-import com.shizq.bika.core.network.model.Type
-import com.shizq.bika.core.network.runCatchingApi
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
@@ -30,7 +28,6 @@ private val logger = KotlinLogging.logger("CommentsSM")
  * `distinctUntilChanged` 去挡"漫画点赞把回复列表拉回第一页"。
  */
 class CommentsStateMachine @AssistedInject constructor(
-    private val network: BikaDataSource,
     private val commentsRepository: CommentsRepository,
     @Assisted private val comicId: String,
 ) : FlowReduxStateMachineFactory<CommentsState, CommentsAction>() {
@@ -91,11 +88,11 @@ class CommentsStateMachine @AssistedInject constructor(
                         runCatchingApi {
                             when (open) {
                                 is Composer.MainComment -> {
-                                    network.postComment(Type.COMIC, comicId, text)
+                                    commentsRepository.postComment(comicId, text)
                                 }
 
                                 is Composer.Reply -> {
-                                    network.postCommentReply(open.target.rootCommentId, text)
+                                    commentsRepository.postReply(open.target.rootCommentId, text)
                                 }
                             }
                         }.fold(
@@ -132,7 +129,7 @@ class CommentsStateMachine @AssistedInject constructor(
                                     (action.commentId to !action.currentlyLiked)
                         )
                     }
-                    runCatchingApi { network.toggleCommentLike(action.commentId) }.fold(
+                    runCatchingApi { commentsRepository.toggleLike(action.commentId) }.fold(
                         onSuccess = { noChange() },
                         onFailure = { e ->
                             logger.error(e) { "评论点赞失败，回滚" }

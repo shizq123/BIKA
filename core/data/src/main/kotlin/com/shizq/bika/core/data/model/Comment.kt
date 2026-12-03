@@ -21,7 +21,7 @@ data class Comment(
     val isLiked: Boolean
 )
 
-fun CommentData.asExternalModel() = Comment(
+internal fun CommentData.asExternalModel() = Comment(
     id = id,
     content = content,
     user = user.asExternalModel(),

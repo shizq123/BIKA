@@ -5,6 +5,7 @@ import com.shizq.bika.core.datastore.CredentialsCipher
 import com.shizq.bika.core.datastore.UserCredentialsDataSource
 import com.shizq.bika.core.datastore.model.UserCredentials
 import com.shizq.bika.core.network.BikaDataSource
+import com.shizq.bika.testing.testAuthRepository
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockEngineConfig
@@ -115,7 +116,7 @@ class RegistrationViewModelAdversarialTest {
             requestCount.incrementAndGet()
             respondOk()
         })
-        val viewModel = RegistrationViewModel(api, FakeUserCredentialsDataSource())
+        val viewModel = RegistrationViewModel(testAuthRepository(api, FakeUserCredentialsDataSource()))
 
         setQuestionsReflectively(viewModel, emptyList())
 
@@ -135,7 +136,7 @@ class RegistrationViewModelAdversarialTest {
             requestCount.incrementAndGet()
             respondOk()
         })
-        val viewModel = RegistrationViewModel(api, FakeUserCredentialsDataSource())
+        val viewModel = RegistrationViewModel(testAuthRepository(api, FakeUserCredentialsDataSource()))
 
         setQuestionsReflectively(viewModel, listOf(SecurityQuestion("Q1", "A1")))
 
@@ -155,7 +156,7 @@ class RegistrationViewModelAdversarialTest {
             requestCount.incrementAndGet()
             respondOk()
         })
-        val viewModel = RegistrationViewModel(api, FakeUserCredentialsDataSource())
+        val viewModel = RegistrationViewModel(testAuthRepository(api, FakeUserCredentialsDataSource()))
 
         setQuestionsReflectively(
             viewModel,
@@ -181,7 +182,7 @@ class RegistrationViewModelAdversarialTest {
             requestCount.incrementAndGet()
             respondOk()
         })
-        val viewModel = RegistrationViewModel(api, FakeUserCredentialsDataSource())
+        val viewModel = RegistrationViewModel(testAuthRepository(api, FakeUserCredentialsDataSource()))
 
         // 4 项题目，前两项有效，第 3 项为空，第 4 项有效
         setQuestionsReflectively(
@@ -218,7 +219,7 @@ class RegistrationViewModelAdversarialTest {
                 requestCount.incrementAndGet()
                 respondOk()
             })
-            val viewModel = RegistrationViewModel(api, FakeUserCredentialsDataSource())
+            val viewModel = RegistrationViewModel(testAuthRepository(api, FakeUserCredentialsDataSource()))
 
             setQuestionsReflectively(
                 viewModel,
@@ -246,7 +247,7 @@ class RegistrationViewModelAdversarialTest {
             requestCount.incrementAndGet()
             respondOk()
         })
-        val viewModel = RegistrationViewModel(api, FakeUserCredentialsDataSource())
+        val viewModel = RegistrationViewModel(testAuthRepository(api, FakeUserCredentialsDataSource()))
 
         // 仅有题目无答案
         setQuestionsReflectively(
@@ -292,7 +293,7 @@ class RegistrationViewModelAdversarialTest {
                 headers = headersOf(HttpHeaders.ContentType, "application/json")
             )
         })
-        val viewModel = RegistrationViewModel(api, FakeUserCredentialsDataSource())
+        val viewModel = RegistrationViewModel(testAuthRepository(api, FakeUserCredentialsDataSource()))
 
         viewModel.basicInfoState.email = "adv@test.com"
         viewModel.basicInfoState.password = "pass123"
@@ -327,7 +328,7 @@ class RegistrationViewModelAdversarialTest {
         val api = BikaDataSource(createTestClient {
             throw CancellationException("Job was cancelled externally")
         })
-        val viewModel = RegistrationViewModel(api, FakeUserCredentialsDataSource())
+        val viewModel = RegistrationViewModel(testAuthRepository(api, FakeUserCredentialsDataSource()))
 
         viewModel.securityQuestionsState.updateQuestion(0, "Q1")
         viewModel.securityQuestionsState.updateAnswer(0, "A1")

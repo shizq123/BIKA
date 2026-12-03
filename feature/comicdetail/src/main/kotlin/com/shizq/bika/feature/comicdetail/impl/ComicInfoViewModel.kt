@@ -7,7 +7,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
 import com.shizq.bika.core.data.model.Chapter
 import com.shizq.bika.core.data.repository.ChapterRepository
-import com.shizq.bika.core.database.dao.ReadingHistoryDao
+import com.shizq.bika.core.data.repository.ReadingHistoryRepository
 import com.shizq.bika.core.download.repository.DownloadTaskRepository
 import com.shizq.bika.core.message.MessageAction
 import com.shizq.bika.core.message.MessageDuration
@@ -51,7 +51,7 @@ class ComicInfoViewModel @AssistedInject constructor(
     private val chapterRepository: ChapterRepository,
     stateMachineFactory: UnitedDetailsStateMachine.Factory,
     private val downloadTaskRepository: DownloadTaskRepository,
-    private val historyDao: ReadingHistoryDao,
+    private val readingHistory: ReadingHistoryRepository,
     private val messageReporter: MessageReporter,
     private val comicDownloadEnqueuer: ComicDownloadEnqueuer,
     @ApplicationContext private val context: Context,
@@ -72,7 +72,7 @@ class ComicInfoViewModel @AssistedInject constructor(
             initialValue = emptyList()
         )
 
-    val chapterProgress = historyDao.getChapterProgressByComic(comicId)
+    val chapterProgress = readingHistory.observeChapterProgress(comicId)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
@@ -88,7 +88,7 @@ class ComicInfoViewModel @AssistedInject constructor(
             } else {
                 resolveComicDownloadState(tasks, detail.epsCount)
             },
-            resumeChapterOrder = lastRead?.chapterId ?: 1,
+            resumeChapterOrder = lastRead?.chapterNumber ?: 1,
             hasReadProgress = lastRead != null,
             readingStatus = detail?.let { resolveComicReadingStatus(it.epsCount, progress) },
         )

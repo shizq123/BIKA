@@ -1,98 +1,53 @@
 package com.shizq.bika.core.logging
 
-import org.apache.logging.log4j.Level
-import org.apache.logging.log4j.LogManager
-import org.apache.logging.log4j.core.LoggerContext
-import org.apache.logging.log4j.core.config.builder.api.AppenderComponentBuilder
-import org.apache.logging.log4j.core.config.builder.api.ConfigurationBuilder
-import org.apache.logging.log4j.core.config.builder.api.ConfigurationBuilderFactory
-import org.apache.logging.log4j.core.config.builder.api.LayoutComponentBuilder
-import org.apache.logging.log4j.core.config.builder.impl.BuiltConfiguration
+import com.shizq.bika.core.common.BikaLog
 import java.io.File
 
+/**
+ * 日志后端的进程级配置。
+ *
+ * 日志链路：KotlinLogging → SLF4J → [BikaSlf4jServiceProvider] → [BikaLog]
+ * （logcat + `files/logs/app.log`）。SLF4J 通过 ServiceLoader 自行发现 provider，
+ * 不需要在这里注册；这里只负责两件与进程相关的事。
+ */
 object LoggingConfigurator {
-    private const val CHARSET = "UTF-8"
-    private const val APP_NAME = "APP"
-    private const val CONSOLE_APPENDER = "STDOUT"
-    private const val FILE_APPENDER = "FILE"
-    private const val LOG_FILE_NAME = "app.log"
-    private const val LOG_FILE_PATTERN = "app-%d{yyyy-MM-dd}.log"
-    private const val KTOR_CLIENT_LOGGER = "io.ktor.client.plugins"
-    private const val CONSOLE_PATTERN =
-        "%highlight{%d{yyyy-MM-dd HH:mm:ss.SSS} [%-5level] [%t] %c{1}: %msg%n%throwable}{FATAL=red bold, ERROR=red, WARN=yellow, INFO=green, DEBUG=bright_blue, TRACE=bright_green}"
-    private const val FILE_PATTERN =
-        "%d{yyyy-MM-dd HH:mm:ss.SSS} [%-5level] [%t] %c: %msg%n%throwable"
 
-    fun configureLogging(logsFolder: File) {
-        ensureLogsFolder(logsFolder)
-        val builder = ConfigurationBuilderFactory.newConfigurationBuilder().apply {
-            setStatusLevel(Level.WARN)
-            setConfigurationName(APP_NAME)
-            add(consoleAppender())
-            add(fileAppender(logsFolder))
-            add(rootLogger())
-            add(ktorClientLogger())
-        }
-        (LogManager.getContext(false) as LoggerContext).apply {
-            stop()
-            start(builder.build())
-            updateLoggers()
-        }
+    /** 旧版 Log4j2 按天滚动出来的归档文件名，形如 `app-2026-10-14.log`。 */
+    private val legacyDailyArchive = Regex("""app-\d{4}-\d{2}-\d{2}\.log""")
+
+    /**
+     * 是否无条件输出 DEBUG/TRACE 到 logcat（debug 包为 true）。
+     * release 包里为 false，此时只有用户打开「本地日志」开关才会产生 DEBUG 日志。
+     */
+    @Volatile
+    var verboseLogcat: Boolean = false
+        private set
+
+    /** DEBUG/TRACE 当前是否有去处；为 false 时调用方的日志 lambda 不会被求值。 */
+    internal val isVerboseEnabled: Boolean
+        get() = verboseLogcat || BikaLog.isFileLoggingEnabled
+
+    /**
+     * @param logsFolder 日志目录，与 [BikaLog] 使用的是同一个
+     * @param verboseLogcat 见 [LoggingConfigurator.verboseLogcat]
+     */
+    fun configureLogging(logsFolder: File, verboseLogcat: Boolean) {
+        this.verboseLogcat = verboseLogcat
+        deleteLegacyArchives(logsFolder)
     }
 
-    private fun ensureLogsFolder(folder: File) {
-        require(folder.exists() || folder.mkdirs()) {
-            "Failed to create log directory: ${folder.absolutePath}"
+    /**
+     * 清掉旧版 Log4j2 留下的按天归档。
+     *
+     * 那套配置每天滚动出一个文件且从不删除（`DefaultRolloverStrategy.max` 只约束
+     * `%i` 计数器，不约束日期模式），老用户的设备上会一直累积。现在没有任何代码
+     * 再读写这些文件——查看/导出只认 app.log——留着只是占空间。
+     */
+    private fun deleteLegacyArchives(logsFolder: File) {
+        runCatching {
+            logsFolder.listFiles()
+                ?.filter { it.isFile && legacyDailyArchive.matches(it.name) }
+                ?.forEach { it.delete() }
         }
     }
-
-    private fun ConfigurationBuilder<BuiltConfiguration>.consoleAppender() =
-        newAppender(CONSOLE_APPENDER, "Console").apply {
-            add(patternLayout(CONSOLE_PATTERN))
-        }
-
-    private fun ConfigurationBuilder<BuiltConfiguration>.fileAppender(
-        logsFolder: File,
-    ): AppenderComponentBuilder =
-        newAppender(FILE_APPENDER, "RollingFile").apply {
-            addAttribute("fileName", File(logsFolder, LOG_FILE_NAME).absolutePath)
-            addAttribute("filePattern", File(logsFolder, LOG_FILE_PATTERN).absolutePath)
-            add(patternLayout(FILE_PATTERN))
-            addComponent(
-                newComponent("Policies").apply {
-                    addComponent(
-                        newComponent("TimeBasedTriggeringPolicy").apply {
-                            addAttribute("interval", 1)
-                            addAttribute("modulate", true)
-                        },
-                    )
-                },
-            )
-            addComponent(
-                newComponent("DefaultRolloverStrategy").apply {
-                    addAttribute("max", 7)
-                },
-            )
-        }
-
-    private fun ConfigurationBuilder<BuiltConfiguration>.rootLogger() =
-        newRootLogger(Level.ALL).apply {
-            add(newAppenderRef(CONSOLE_APPENDER))
-            add(newAppenderRef(FILE_APPENDER))
-        }
-
-    private fun ConfigurationBuilder<BuiltConfiguration>.ktorClientLogger() =
-        newLogger(KTOR_CLIENT_LOGGER, Level.DEBUG).apply {
-            addAttribute("additivity", true)
-            add(newAppenderRef(CONSOLE_APPENDER))
-            add(newAppenderRef(FILE_APPENDER))
-        }
-
-    private fun ConfigurationBuilder<BuiltConfiguration>.patternLayout(
-        pattern: String,
-    ): LayoutComponentBuilder =
-        newLayout("PatternLayout").apply {
-            addAttribute("pattern", pattern)
-            addAttribute("charset", CHARSET)
-        }
 }

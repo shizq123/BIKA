@@ -50,10 +50,9 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.shizq.bika.core.datastore.UserPreferencesDataSource
-import com.shizq.bika.core.network.dns.BikaDnsDomains
-import com.shizq.bika.core.network.dns.DnsHostResolver
-import com.shizq.bika.core.network.dns.HostLatencyProbe
+import com.shizq.bika.core.data.repository.DnsDomains
+import com.shizq.bika.core.data.repository.NetworkSettingsRepository
+import com.shizq.bika.core.data.repository.UserPreferencesRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -84,9 +83,8 @@ data class DnsSettingsUiState(
 
 @HiltViewModel
 class DnsSettingsViewModel @Inject constructor(
-    private val userPreferencesDataSource: UserPreferencesDataSource,
-    private val dnsHostResolver: DnsHostResolver,
-    private val hostLatencyProbe: HostLatencyProbe,
+    private val userPreferences: UserPreferencesRepository,
+    private val networkSettings: NetworkSettingsRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(DnsSettingsUiState())
@@ -100,7 +98,7 @@ class DnsSettingsViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isFetching = true, error = null)
             try {
-                val combined = dnsHostResolver.resolveHosts()
+                val combined = networkSettings.resolveDnsCandidates()
                     .distinctBy { Triple(it.ip, it.lineName, it.domain) }
                 if (combined.isEmpty()) {
                     _uiState.value = _uiState.value.copy(
@@ -110,7 +108,7 @@ class DnsSettingsViewModel @Inject constructor(
                     return@launch
                 }
 
-                val userData = userPreferencesDataSource.userData.first()
+                val userData = userPreferences.userData.first()
                 val currentApiDns = userData.network.dns.apiDnsHosts
                 val currentImageDns = userData.network.dns.imageDnsHosts
 
@@ -120,7 +118,7 @@ class DnsSettingsViewModel @Inject constructor(
                         lineName = host.lineName,
                         domain = host.domain,
                         latency = null,
-                        isSelected = if (host.domain == BikaDnsDomains.IMAGE) {
+                        isSelected = if (host.domain == DnsDomains.IMAGE) {
                             currentImageDns.contains(host.ip)
                         } else {
                             currentApiDns.contains(host.ip)
@@ -155,7 +153,7 @@ class DnsSettingsViewModel @Inject constructor(
             val jobs = allResults.map { result ->
                 launch {
                     semaphore.withPermit {
-                        val latency = hostLatencyProbe.measureLatency(result.ip)
+                        val latency = networkSettings.measureLatency(result.ip)
                         updateIpLatency(result.ip, latency)
                     }
                 }
@@ -202,14 +200,14 @@ class DnsSettingsViewModel @Inject constructor(
             if (domain == "picacomic.com") {
                 finalImageDns = setOf(selectedIp)
                 finalApiDns =
-                    if (bestOtherIp != null) setOf(bestOtherIp) else userPreferencesDataSource.userData.first().network.dns.apiDnsHosts
+                    if (bestOtherIp != null) setOf(bestOtherIp) else userPreferences.userData.first().network.dns.apiDnsHosts
             } else {
                 finalApiDns = setOf(selectedIp)
                 finalImageDns =
-                    if (bestOtherIp != null) setOf(bestOtherIp) else userPreferencesDataSource.userData.first().network.dns.imageDnsHosts
+                    if (bestOtherIp != null) setOf(bestOtherIp) else userPreferences.userData.first().network.dns.imageDnsHosts
             }
 
-            userPreferencesDataSource.updateDnsSettings(
+            userPreferences.updateDnsSettings(
                 apiDns = finalApiDns,
                 imageDns = finalImageDns,
                 activeDnsLine = lineName
@@ -241,19 +239,19 @@ class DnsSettingsViewModel @Inject constructor(
             .minByOrNull { it.latency ?: Long.MAX_VALUE }
 
         val pairedLine = _uiState.value.lines.mapNotNull { (line, results) ->
-            val api = results.filter { it.domain == BikaDnsDomains.API && it.latency != null && it.latency != Long.MAX_VALUE }
+            val api = results.filter { it.domain == DnsDomains.API && it.latency != null && it.latency != Long.MAX_VALUE }
                 .minByOrNull { it.latency ?: Long.MAX_VALUE }
-            val image = results.filter { it.domain == BikaDnsDomains.IMAGE && it.latency != null && it.latency != Long.MAX_VALUE }
+            val image = results.filter { it.domain == DnsDomains.IMAGE && it.latency != null && it.latency != Long.MAX_VALUE }
                 .minByOrNull { it.latency ?: Long.MAX_VALUE }
             if (api != null && image != null) Triple(line, api, image) else null
         }.minByOrNull { (_, api, image) -> (api.latency ?: Long.MAX_VALUE) + (image.latency ?: Long.MAX_VALUE) }
-        val lowestApiResult = pairedLine?.second ?: best(BikaDnsDomains.API)
-        val lowestImageResult = pairedLine?.third ?: best(BikaDnsDomains.IMAGE)
+        val lowestApiResult = pairedLine?.second ?: best(DnsDomains.API)
+        val lowestImageResult = pairedLine?.third ?: best(DnsDomains.IMAGE)
         val lowestApi = lowestApiResult?.ip
         val lowestImage = lowestImageResult?.ip
 
         viewModelScope.launch {
-            val currentData = userPreferencesDataSource.userData.first()
+            val currentData = userPreferences.userData.first()
             val finalApiDns =
                 if (lowestApi != null) setOf(lowestApi) else currentData.network.dns.apiDnsHosts
             val finalImageDns =
@@ -263,7 +261,7 @@ class DnsSettingsViewModel @Inject constructor(
                 ?: lowestImageResult?.lineName
                 ?: currentData.network.dns.activeLine
 
-            userPreferencesDataSource.updateDnsSettings(
+            userPreferences.updateDnsSettings(
                 apiDns = finalApiDns,
                 imageDns = finalImageDns,
                 activeDnsLine = finalLineName
@@ -291,7 +289,7 @@ class DnsSettingsViewModel @Inject constructor(
     fun resetToDefault() {
         viewModelScope.launch {
             val defaultDns = setOf("104.21.20.188")
-            userPreferencesDataSource.updateDnsSettings(defaultDns, defaultDns, "telecom")
+            userPreferences.updateDnsSettings(defaultDns, defaultDns, "telecom")
             val updatedLines = _uiState.value.lines.mapValues { (_, list) ->
                 list.map { item ->
                     item.copy(isSelected = defaultDns.contains(item.ip))

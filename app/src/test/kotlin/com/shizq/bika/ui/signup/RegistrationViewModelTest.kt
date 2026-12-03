@@ -5,6 +5,7 @@ import com.shizq.bika.core.datastore.CredentialsCipher
 import com.shizq.bika.core.datastore.UserCredentialsDataSource
 import com.shizq.bika.core.datastore.model.UserCredentials
 import com.shizq.bika.core.network.BikaDataSource
+import com.shizq.bika.testing.testAuthRepository
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockEngineConfig
@@ -122,7 +123,7 @@ class RegistrationViewModelTest {
             respondOk()
         })
         val credentialsDataSource = FakeUserCredentialsDataSource()
-        val viewModel = RegistrationViewModel(api, credentialsDataSource)
+        val viewModel = RegistrationViewModel(testAuthRepository(api, credentialsDataSource))
 
         // 通过反射将 _questions 清空，模拟问题数量少于 3 项
         val questionsField = viewModel.securityQuestionsState.javaClass.getDeclaredField("_questions")
@@ -147,7 +148,7 @@ class RegistrationViewModelTest {
             respondOk()
         })
         val credentialsDataSource = FakeUserCredentialsDataSource()
-        val viewModel = RegistrationViewModel(api, credentialsDataSource)
+        val viewModel = RegistrationViewModel(testAuthRepository(api, credentialsDataSource))
 
         // 默认题干为空白，直接点击注册应拦截
         viewModel.registerUser()
@@ -183,7 +184,7 @@ class RegistrationViewModelTest {
             )
         })
         val credentialsDataSource = FakeUserCredentialsDataSource()
-        val viewModel = RegistrationViewModel(api, credentialsDataSource)
+        val viewModel = RegistrationViewModel(testAuthRepository(api, credentialsDataSource))
 
         viewModel.basicInfoState.email = "test@example.com"
         viewModel.basicInfoState.password = fixturePassword
@@ -215,7 +216,7 @@ class RegistrationViewModelTest {
             )
         })
         val credentialsDataSource = FakeUserCredentialsDataSource()
-        val viewModel = RegistrationViewModel(api, credentialsDataSource)
+        val viewModel = RegistrationViewModel(testAuthRepository(api, credentialsDataSource))
 
         viewModel.basicInfoState.email = "test@example.com"
         viewModel.basicInfoState.password = fixturePassword
@@ -242,7 +243,7 @@ class RegistrationViewModelTest {
             throw IOException("Network unavailable")
         })
         val credentialsDataSource = FakeUserCredentialsDataSource()
-        val viewModel = RegistrationViewModel(api, credentialsDataSource)
+        val viewModel = RegistrationViewModel(testAuthRepository(api, credentialsDataSource))
 
         viewModel.basicInfoState.email = "test@example.com"
         viewModel.basicInfoState.password = fixturePassword

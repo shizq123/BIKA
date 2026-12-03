@@ -40,7 +40,7 @@ import androidx.paging.PagingData
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
 import com.shizq.bika.core.data.model.Chapter
-import com.shizq.bika.core.database.model.ChapterProgressEntity
+import com.shizq.bika.core.data.model.ChapterProgress
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -69,7 +69,7 @@ private const val STALL_TIMEOUT_MILLIS = 20_000L
 @Composable
 fun EpisodesRoute(
     episodesFlow: Flow<PagingData<Chapter>>,
-    chapterProgress: List<ChapterProgressEntity>,
+    chapterProgress: List<ChapterProgress>,
     navigateToReader: (chapterOrder: Int) -> Unit,
     onDownloadSelectionClick: () -> Unit,
     onReloadEpisodes: () -> Unit = {},
@@ -129,7 +129,7 @@ fun EpisodesRoute(
 fun EpisodesPage(
     episodes: LazyPagingItems<Chapter>,
     modifier: Modifier = Modifier,
-    chapterProgress: List<ChapterProgressEntity> = emptyList(),
+    chapterProgress: List<ChapterProgress> = emptyList(),
     navigateToReader: (chapterOrder: Int) -> Unit = {},
     onDownloadSelectionClick: () -> Unit = {},
     onReloadEpisodes: () -> Unit = {},
@@ -137,7 +137,7 @@ fun EpisodesPage(
     isStalled: Boolean = false,
 ) {
     val progressByOrder = remember(chapterProgress) {
-        chapterProgress.associateBy { it.chapterId }
+        chapterProgress.associateBy { it.chapterNumber }
     }
 
     val refreshState = episodes.loadState.refresh

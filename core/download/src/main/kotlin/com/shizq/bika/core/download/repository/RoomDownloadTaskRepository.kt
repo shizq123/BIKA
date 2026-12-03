@@ -2,8 +2,8 @@ package com.shizq.bika.core.download.repository
 
 import com.shizq.bika.core.database.dao.ClaimTaskOutcome
 import com.shizq.bika.core.database.dao.DownloadTaskDao
-import com.shizq.bika.core.database.model.DownloadErrorCode
-import com.shizq.bika.core.database.model.DownloadStatus
+import com.shizq.bika.core.model.download.DownloadErrorCode
+import com.shizq.bika.core.model.download.DownloadStatus
 import com.shizq.bika.core.download.model.DownloadTask
 import com.shizq.bika.core.download.model.asEntity
 import com.shizq.bika.core.download.model.asExternalModel

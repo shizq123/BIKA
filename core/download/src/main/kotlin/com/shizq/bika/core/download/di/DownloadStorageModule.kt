@@ -1,5 +1,7 @@
 package com.shizq.bika.core.download.di
 
+import com.shizq.bika.core.download.platform.AndroidFileShareProvider
+import com.shizq.bika.core.download.platform.FileShareProvider
 import com.shizq.bika.core.download.storage.DefaultLocalComicStorage
 import com.shizq.bika.core.download.storage.LocalComicStorage
 import dagger.Binds
@@ -14,4 +16,9 @@ abstract class DownloadStorageModule {
     abstract fun bindLocalComicStorage(
         impl: DefaultLocalComicStorage,
     ): LocalComicStorage
+
+    @Binds
+    abstract fun bindFileShareProvider(
+        impl: AndroidFileShareProvider,
+    ): FileShareProvider
 }

@@ -17,7 +17,10 @@ class DashboardBaselineProfile {
         baselineProfileRule.collect(PACKAGE_NAME) {
             startActivityAndAllowNotifications()
 
-            dashboardWaitForContent()
-            dashboardScrollFeedDownUp()
+            // 未登录时停在登录页，没有首页可滚：只采集到这里为止的路径，
+            // 而不是让 findObject 返回 null 把整次生成搞崩
+            if (dashboardWaitForContent()) {
+                dashboardScrollFeedDownUp()
+            }
         }
 }

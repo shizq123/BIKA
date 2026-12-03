@@ -66,6 +66,14 @@ android {
         unitTests.isIncludeAndroidResources = true
     }
 
+    androidResources {
+        // 应用自带文案只有中文，其余语言全部来自 AppCompat / Material / Coil 等库。
+        // 只保留中文（简/繁/港）；库里的其它语言变体在 resources.arsc 里是按语言
+        // 整块存储、无法再压缩的体积，对中文用户没有价值，删掉后会回退到库的英文默认值。
+        // 注意 aapt2 的 -c 参数要求 region 用 `r` 前缀（zh-rCN），不能写 zh-CN。
+        localeFilters += setOf("zh-rCN", "zh-rTW", "zh-rHK")
+    }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -77,6 +85,9 @@ android {
             excludes += "/META-INF/NOTICE.txt"
             excludes += "/META-INF/notice.txt"
             excludes += "/META-INF/ASL2.0"
+            // 各依赖 AAR 里逐份重复的 LICENSE.txt（每个 10 KB，共 9 份约 32 KB 压缩体积）。
+            // 只保留根目录的一份 NOTICE，许可证信息不会丢。
+            excludes += "META-INF/**/LICENSE.txt"
         }
     }
 }
@@ -143,6 +154,10 @@ dependencies {
 
     implementation(libs.flowredux)
 
+    // Baseline Profile 的生产者。缺了这一行，generateReleaseBaselineProfile 不会运行
+    // :benchmarks 里的任何生成器，只会空跑并打印 variantHasNoBaselineProfileDependency 警告
+    baselineProfile(projects.benchmarks)
+
     // 测试框架依赖：仅测试作用域，避免打进 release APK
     testImplementation(kotlin("test"))
     testImplementation(kotlin("test-junit"))
@@ -152,6 +167,11 @@ dependencies {
     testImplementation(libs.ktor.client.mock)
     testImplementation(libs.ktor.client.content.negotiation)
     testImplementation(libs.ktor.serialization.kotlinx.json)
+    // 测试把真实的 data 层实现接到假的 HTTP 引擎与内存存储上，需要直接构造底层数据源。
+    // 仅测试作用域：生产代码仍然只能经由 Repository 接口访问这些模块
+    testImplementation(projects.core.database)
+    testImplementation(projects.core.datastore)
+    testImplementation(projects.core.network)
 
     // Compose UI 交互测试（instrumented）
     androidTestImplementation(libs.androidx.compose.ui.test)

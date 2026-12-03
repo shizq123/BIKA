@@ -62,7 +62,7 @@ import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
 import com.shizq.bika.R
-import com.shizq.bika.core.database.model.DetailedHistory
+import com.shizq.bika.core.data.model.ComicLocalStatus
 import com.shizq.bika.core.domain.filter.FeedCriteria
 import com.shizq.bika.core.model.ComicSummary
 import com.shizq.bika.core.model.FavoriteTag
@@ -131,7 +131,7 @@ fun FeedScreen(
     comics: LazyPagingItems<ComicSummary>,
     currentTag: FavoriteTag?,
     supportsSort: Boolean = true,
-    historyByComicId: Map<String, DetailedHistory> = emptyMap(),
+    historyByComicId: Map<String, ComicLocalStatus> = emptyMap(),
     onAction: (FeedAction) -> Unit,
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
@@ -281,7 +281,7 @@ private fun FeedContent(
     state: FeedUiState,
     comics: LazyPagingItems<ComicSummary>,
     supportsSort: Boolean = true,
-    historyByComicId: Map<String, DetailedHistory> = emptyMap(),
+    historyByComicId: Map<String, ComicLocalStatus> = emptyMap(),
     onAction: (FeedAction) -> Unit,
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
@@ -604,7 +604,7 @@ private fun FeedEmptyOrLoadingOverlay(
 @OptIn(ExperimentalSharedTransitionApi::class)
 private fun LazyListScope.feedContentItems(
     comics: LazyPagingItems<ComicSummary>,
-    historyByComicId: Map<String, DetailedHistory>,
+    historyByComicId: Map<String, ComicLocalStatus>,
     showAppendState: Boolean,
     onRetry: () -> Unit,
     sharedTransitionScope: SharedTransitionScope,

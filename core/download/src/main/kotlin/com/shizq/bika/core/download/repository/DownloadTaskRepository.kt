@@ -1,6 +1,6 @@
 package com.shizq.bika.core.download.repository
 
-import com.shizq.bika.core.database.model.DownloadErrorCode
+import com.shizq.bika.core.model.download.DownloadErrorCode
 import com.shizq.bika.core.download.model.DownloadTask
 import kotlinx.coroutines.flow.Flow
 

@@ -4,8 +4,8 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.shizq.bika.core.database.BikaDatabase
-import com.shizq.bika.core.database.model.DownloadErrorCode
-import com.shizq.bika.core.database.model.DownloadStatus
+import com.shizq.bika.core.model.download.DownloadErrorCode
+import com.shizq.bika.core.model.download.DownloadStatus
 import com.shizq.bika.core.database.model.DownloadTaskEntity
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll

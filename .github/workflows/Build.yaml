@@ -103,7 +103,7 @@ jobs:
 
       - name: Build Release APKs (v7a & v8a)
         if: steps.check_version.outputs.should_build == 'true'
-        run: ./gradlew :app:assembleRelease -PminifyWithR8=false
+        run: ./gradlew :app:assembleRelease
 
       - name: Upload build outputs (APKs)
         if: steps.check_version.outputs.should_build == 'true'

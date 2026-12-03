@@ -60,9 +60,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.shizq.bika.core.data.model.ComicDetail
+import com.shizq.bika.core.data.model.RecommendedComic
 import com.shizq.bika.core.designsystem.theme.BikaTheme
-import com.shizq.bika.feature.comicdetail.impl.ComicDetail
-import com.shizq.bika.feature.comicdetail.impl.ComicSummary
 import com.shizq.bika.feature.comicdetail.impl.ComicReadingStatus
 import kotlin.time.Instant
 
@@ -70,7 +70,7 @@ import kotlin.time.Instant
 @Composable
 fun DetailTab(
     detail: ComicDetail,
-    recommendations: List<ComicSummary>,
+    recommendations: List<RecommendedComic>,
     onRecommendedComicClick: (String) -> Unit,
     onTranslateClick: (String) -> Unit,
     onAuthorClick: (String) -> Unit,
@@ -86,7 +86,7 @@ fun DetailTab(
         listState = listState,
         readingStatus = readingStatus,
         onAuthorClick = { onAuthorClick(detail.author) },
-        onTeamClick = { onUploaderClick(detail.chineseTeam, detail.creator.id) },
+        onTeamClick = { onUploaderClick(detail.chineseTeam, detail.uploaderId) },
         onTagClick = onTranslateClick,
         recommendations = recommendations,
         onRecommendedComicClick = onRecommendedComicClick,
@@ -101,7 +101,7 @@ private fun ComicDetailBody(
     onAuthorClick: () -> Unit,
     onTeamClick: () -> Unit,
     onTagClick: (String) -> Unit,
-    recommendations: List<ComicSummary>,
+    recommendations: List<RecommendedComic>,
     onRecommendedComicClick: (String) -> Unit,
     onTagLongClick: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -413,7 +413,7 @@ private fun TagsSection(
 
 @Composable
 private fun RecommendationsSection(
-    recommendations: List<ComicSummary>,
+    recommendations: List<RecommendedComic>,
     onComicClick: (String) -> Unit,
 ) {
     val uniqueRecommendations = remember(recommendations) { recommendations.distinctBy { it.id } }

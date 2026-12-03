@@ -5,6 +5,7 @@ import com.shizq.bika.core.data.platform.AppVersionProvider
 import com.shizq.bika.core.data.platform.UpdateFileProvider
 import com.shizq.bika.core.data.repository.AppRelease
 import com.shizq.bika.core.data.repository.AppUpdateRepository
+import com.shizq.bika.core.data.repository.DataStoreUpdatePromptRepository
 import com.shizq.bika.core.datastore.UpdatePreferenceDataSource
 import com.shizq.bika.core.datastore.model.UpdatePreference
 import com.shizq.bika.core.domain.CheckAppUpdateUseCase
@@ -78,14 +79,15 @@ class UpdateStateMachineTest {
     ): TestFixture {
         val dataStore = InMemoryDataStore(initialPreference)
         val prefDataSource = UpdatePreferenceDataSource(dataStore)
+        val updatePrompts = DataStoreUpdatePromptRepository(prefDataSource)
         val updateRepo = FakeAppUpdateRepository(remoteRelease)
         val versionProvider = FakeAppVersionProvider()
         val fileProvider = FakeUpdateFileProvider(tempDir)
 
         val checkUseCase = CheckAppUpdateUseCase(updateRepo, versionProvider)
-        val shouldShowUseCase = ShouldShowUpdateUseCase(prefDataSource)
-        val markPromptedUseCase = MarkUpdatePromptedUseCase(prefDataSource)
-        val ignoreUseCase = IgnoreUpdateVersionUseCase(prefDataSource)
+        val shouldShowUseCase = ShouldShowUpdateUseCase(updatePrompts)
+        val markPromptedUseCase = MarkUpdatePromptedUseCase(updatePrompts)
+        val ignoreUseCase = IgnoreUpdateVersionUseCase(updatePrompts)
         val downloadUseCase = DownloadUpdateApkUseCase(updateRepo, fileProvider)
         val effectEmitter = UpdateEffectEmitter()
 

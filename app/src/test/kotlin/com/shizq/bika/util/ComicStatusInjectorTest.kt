@@ -6,6 +6,7 @@ import com.shizq.bika.core.database.model.ReadingHistoryEntity
 import com.shizq.bika.core.model.ComicReadingStatus
 import com.shizq.bika.core.model.ComicSummary
 import com.shizq.bika.core.model.RemoteImage
+import com.shizq.bika.testing.toLocalStatusMap
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -16,6 +17,10 @@ import kotlin.time.Instant
 class ComicStatusInjectorTest {
 
     private val now = Instant.fromEpochMilliseconds(1000L)
+
+    /** 走与生产一致的路径：历史记录 → DAO 查询行 → 本地状态映射 → 注入。 */
+    private fun List<ComicSummary>.injectLocalStatusFrom(histories: List<DetailedHistory>): List<ComicSummary> =
+        injectLocalStatus(histories.toLocalStatusMap())
 
     private fun createComic(
         id: String,
@@ -167,5 +172,42 @@ class ComicStatusInjectorTest {
         val removedOne = comics.injectLocalStatusFrom(listOf(createDetailedHistory("2")))
         assertNull(removedOne[0].readingStatus)
         assertEquals(ComicReadingStatus.Read, removedOne[1].readingStatus)
+    }
+
+    @Test
+    fun `只有占位章节进度时不显示阅读状态`() {
+        // chapterId <= 0 是占位进度，不代表真的读过某一话
+        val result = listOf(createComic("1", epsCount = 3)).injectLocalStatusFrom(
+            listOf(
+                createDetailedHistory(
+                    id = "1",
+                    epsCount = 3,
+                    progressList = listOf(
+                        ChapterProgressEntity("1", chapterId = 0, currentPage = 5, pageCount = 20, lastReadAt = now),
+                    ),
+                ),
+            ),
+        )
+
+        assertNull(result.first().readingStatus)
+    }
+
+    @Test
+    fun `同一话内翻页不改变本地状态映射`() {
+        // 阅读器每秒写一次进度。映射相等时 StateFlow 不发射，列表才不会跟着每秒重组
+        fun mapAtPage(page: Int) = listOf(
+            createDetailedHistory(
+                id = "1",
+                epsCount = 3,
+                progressList = listOf(
+                    ChapterProgressEntity("1", chapterId = 2, currentPage = page, pageCount = 20, lastReadAt = now),
+                ),
+            ),
+        ).toLocalStatusMap()
+
+        assertEquals(mapAtPage(3), mapAtPage(4))
+        assertEquals(mapAtPage(3), mapAtPage(16))
+        // 跨过「读完」这条线（最后 3 页以内）才算状态变化
+        assertFalse(mapAtPage(16) == mapAtPage(17))
     }
 }

@@ -2,15 +2,14 @@ package com.shizq.bika.paging
 
 import androidx.paging.PagingSource
 import androidx.paging.PagingState
+import com.shizq.bika.core.data.model.nextPageKey
+import com.shizq.bika.core.data.repository.ComicsRepository
 import com.shizq.bika.core.model.ComicSummary
-import com.shizq.bika.core.model.SortOrder
-import com.shizq.bika.core.network.BikaDataSource
-import com.shizq.bika.core.network.model.nextPageKey
 import kotlinx.coroutines.CancellationException
 import javax.inject.Inject
 
 class RecentUpdatesPagingSource @Inject constructor(
-    private val api: BikaDataSource
+    private val comics: ComicsRepository
 ) : PagingSource<Int, ComicSummary>(), PageInfoReporting {
 
     override var onPageInfoLoaded: ((totalPages: Int, totalCount: Int) -> Unit)? = null
@@ -19,19 +18,14 @@ class RecentUpdatesPagingSource @Inject constructor(
         val page = params.key ?: 1
 
         return try {
-            val response = api.searchComics(
-                sort = SortOrder.NEWEST,
-                page = page
-            )
-
-            val comicsPage = response.comics
+            val result = comics.getRecentComics(page)
 
             LoadResult.Page<Int, ComicSummary>(
-                data = comicsPage.docs,
+                data = result.items,
                 prevKey = null,
-                nextKey = comicsPage.nextPageKey(page)
+                nextKey = result.nextPageKey(page)
             ).also {
-                onPageInfoLoaded?.invoke(comicsPage.pages, comicsPage.total)
+                onPageInfoLoaded?.invoke(result.totalPages, result.totalCount)
             }
         } catch (e: CancellationException) {
             throw e

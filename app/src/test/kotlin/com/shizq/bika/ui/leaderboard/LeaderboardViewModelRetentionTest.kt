@@ -2,8 +2,12 @@ package com.shizq.bika.ui.leaderboard
 
 import androidx.datastore.core.DataStore
 import androidx.lifecycle.viewModelScope
+import com.shizq.bika.core.data.repository.DataStoreUserPreferencesRepository
+import com.shizq.bika.core.data.repository.NetworkComicsRepository
+import com.shizq.bika.core.data.repository.RoomReadingHistoryRepository
 import com.shizq.bika.core.database.dao.ReadingHistoryDao
 import com.shizq.bika.core.database.model.ChapterProgressEntity
+import com.shizq.bika.core.database.model.ComicLocalStatusRow
 import com.shizq.bika.core.database.model.DetailedHistory
 import com.shizq.bika.core.database.model.ReadingHistoryEntity
 import com.shizq.bika.core.datastore.UserPreferencesDataSource
@@ -93,9 +97,9 @@ class LeaderboardViewModelRetentionTest {
             }
         }
         val vm = LeaderboardViewModel(
-            api = BikaDataSource(client),
-            historyDao = FakeReadingHistoryDao(),
-            userPreferencesDataSource = UserPreferencesDataSource(FakePreferencesStore()),
+            comics = NetworkComicsRepository(BikaDataSource(client)),
+            readingHistory = RoomReadingHistoryRepository(FakeReadingHistoryDao()),
+            userPreferences = DataStoreUserPreferencesRepository(UserPreferencesDataSource(FakePreferencesStore())),
         )
 
         val firstSub = backgroundScope.launch(dispatcher) { vm.leaderboardUiState.collect() }
@@ -141,6 +145,7 @@ class LeaderboardViewModelRetentionTest {
         override suspend fun upsertChapterProgress(progress: ChapterProgressEntity) = Unit
         override suspend fun upsertChapterProgressList(progressList: List<ChapterProgressEntity>) = Unit
         override fun getDetailedHistories(): Flow<List<DetailedHistory>> = flowOf(emptyList())
+        override fun observeComicLocalStatuses(): Flow<List<ComicLocalStatusRow>> = flowOf(emptyList())
         override fun getLatestDetailedHistory(): Flow<DetailedHistory?> = flowOf(null)
         override suspend fun getDetailedHistoryById(id: String): DetailedHistory? = null
         override suspend fun updateLastReadAt(id: String, newTimestamp: Instant): Int = 0

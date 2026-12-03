@@ -1,9 +1,9 @@
 package com.shizq.bika.feature.reader.impl
 
+import com.shizq.bika.core.data.model.isChapterFinished
 import com.shizq.bika.core.data.paging.ChapterMeta
-import com.shizq.bika.core.database.dao.ReadingHistoryDao
-import com.shizq.bika.core.database.model.ChapterProgressEntity
-import com.shizq.bika.core.database.model.ReadingHistoryEntity
+import com.shizq.bika.core.data.repository.HistoryPlaceholder
+import com.shizq.bika.core.data.repository.ReadingHistoryRepository
 import com.shizq.bika.core.download.repository.DownloadTaskRepository
 import io.github.oshai.kotlinlogging.KotlinLogging
 import jakarta.inject.Inject
@@ -11,27 +11,21 @@ import jakarta.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
-import kotlin.time.Clock
 
 private val logger = KotlinLogging.logger("ReaderProgress")
 
 /**
- * 将阅读进度持久化到数据库。
+ * 将阅读进度持久化到本地历史。
  *
- * [store] 采用**同步阻塞写库**（runBlocking + IO）：调用方线程（主线程）会短暂等待写库完成，
- * 保证返回时数据已落库。这消除了对 ApplicationScope/异步队列的依赖，
- * 即使返回/退后台后进程被立即回收，进度也不会丢失；任何写库异常也会当场捕获并提示。
- *
- * 常规翻页的自动保存应使用 [store]（协程内异步写库，不阻塞主线程）；
- * 仅在返回、退后台、销毁等关键时机使用同步 [store]。
+ * [store] 是挂起函数，写库在 IO 调度器上完成，不阻塞调用线程；
+ * 任何写库异常都会当场捕获并以返回值告知调用方。
  */
 @Singleton
 class ReadingProgressStore @Inject constructor(
-    private val historyDao: ReadingHistoryDao,
+    private val readingHistory: ReadingHistoryRepository,
     private val downloadTaskRepository: DownloadTaskRepository,
 ) {
     /**
-     * 协程内异步写库（常规翻页自动保存用），不阻塞调用线程。
      * @return 写库是否成功
      */
     suspend fun store(
@@ -65,38 +59,26 @@ class ReadingProgressStore @Inject constructor(
         meta: ChapterMeta,
         pageIndex: Int
     ) {
-        val now = Clock.System.now()
-        val affectedRows = historyDao.updateLastReadAt(comicId, now)
-        if (affectedRows == 0) {
-            // 历史条目不存在（如离线直接打开下载章节），为避免外键冲突，先插入默认漫画主历史记录
-            val task = downloadTaskRepository.observeTask("${comicId}_${chapterOrder}").first()
-            val title = task?.comicTitle ?: meta.title.ifEmpty { "Comic $comicId" }
-            val coverUrl = task?.coverUrl ?: ""
-            val newRecord = ReadingHistoryEntity(
-                id = comicId,
-                title = title,
-                author = "未知作者",
-                coverUrl = coverUrl,
-                lastInteractionAt = now
-            )
-            historyDao.upsertHistory(newRecord)
-        }
-
-        // 如果翻到最后 3 页（即 pageIndex >= totalImages - 3 或 totalImages <= 3 时），判定为看完了本章
-        val isFinished = meta.totalImages > 0 && pageIndex >= (meta.totalImages - 3).coerceAtLeast(0)
-
-        val chapterProgress = ChapterProgressEntity(
-            historyId = comicId,
-            chapterId = chapterOrder,
+        val taskId = "${comicId}_$chapterOrder"
+        readingHistory.saveChapterProgress(
+            comicId = comicId,
+            chapterOrder = chapterOrder,
             currentPage = pageIndex,
             pageCount = meta.totalImages,
-            lastReadAt = now
+            // 历史条目不存在时才会被调用（如离线直接打开下载章节）：
+            // 用下载任务里的标题和封面建一条占位历史
+            placeholder = {
+                val task = downloadTaskRepository.observeTask(taskId).first()
+                HistoryPlaceholder(
+                    title = task?.comicTitle ?: meta.title.ifEmpty { "Comic $comicId" },
+                    coverUrl = task?.coverUrl ?: "",
+                )
+            },
         )
-        historyDao.upsertChapterProgress(chapterProgress)
 
         // 如果看完，则同步将该章节的下载任务标记为已查看
-        if (isFinished) {
-            downloadTaskRepository.markAsViewed("${comicId}_${chapterOrder}")
+        if (isChapterFinished(currentPage = pageIndex, pageCount = meta.totalImages)) {
+            downloadTaskRepository.markAsViewed(taskId)
         }
     }
 }

@@ -3,10 +3,9 @@ package com.shizq.bika.feature.comicdetail.impl.paging
 import androidx.paging.PagingSource
 import androidx.paging.PagingState
 import com.shizq.bika.core.data.model.Comment
-import com.shizq.bika.core.data.model.asExternalModel
+import com.shizq.bika.core.data.model.nextPageKey
 import com.shizq.bika.core.data.paging.CrossPageDeduplicator
-import com.shizq.bika.core.network.BikaDataSource
-import com.shizq.bika.core.network.model.nextPageKey
+import com.shizq.bika.core.data.repository.CommentsRepository
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
@@ -17,10 +16,10 @@ import kotlinx.coroutines.CancellationException
  *
  * 原实现调的是 `getComments(Type.COMIC, id, page)`，拼出 `comics/{commentId}/comments/`
  * —— 把评论 id 当成漫画 id 用，服务端不可能返回这条评论的回复。
- * 正确的端点是 [BikaDataSource.getCommentReplies]（`comments/{id}/childrens/`）。
+ * 正确的端点是「评论回复」（`comments/{id}/childrens/`），由 [CommentsRepository.getReplyPage] 封装。
  */
 class ReplyPagingSource @AssistedInject constructor(
-    private val api: BikaDataSource,
+    private val commentsRepository: CommentsRepository,
     @Assisted private val commentId: String,
 ) : PagingSource<Int, Comment>() {
 
@@ -31,17 +30,12 @@ class ReplyPagingSource @AssistedInject constructor(
         val page = params.key ?: 1
 
         return try {
-            val response = api.getCommentReplies(commentId, page)
-
-            val commentsPage = response.comments
+            val result = commentsRepository.getReplyPage(commentId, page)
 
             LoadResult.Page(
-                data = deduplicator.retainUnseen(
-                    page,
-                    commentsPage.docs.map { it.asExternalModel() }
-                ),
+                data = deduplicator.retainUnseen(page, result.items),
                 prevKey = null,
-                nextKey = commentsPage.nextPageKey(page),
+                nextKey = result.nextPageKey(page),
             )
         } catch (e: CancellationException) {
             throw e

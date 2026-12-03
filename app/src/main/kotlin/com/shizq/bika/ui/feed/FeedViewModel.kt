@@ -10,9 +10,10 @@ import androidx.paging.PagingSource
 import androidx.paging.cachedIn
 import androidx.paging.filter
 import androidx.paging.map
-import com.shizq.bika.core.database.dao.ReadingHistoryDao
-import com.shizq.bika.core.database.model.DetailedHistory
-import com.shizq.bika.core.datastore.UserPreferencesDataSource
+import com.shizq.bika.core.data.model.ComicLocalStatus
+import com.shizq.bika.core.data.repository.ComicsRepository
+import com.shizq.bika.core.data.repository.ReadingHistoryRepository
+import com.shizq.bika.core.data.repository.UserPreferencesRepository
 import com.shizq.bika.core.domain.filter.ComicFilterPolicy
 import com.shizq.bika.core.domain.filter.FeedCriteria
 import com.shizq.bika.core.domain.filter.GlobalContentPolicy
@@ -21,7 +22,6 @@ import com.shizq.bika.core.domain.filter.compileFilterPolicy
 import com.shizq.bika.core.model.ComicSummary
 import com.shizq.bika.core.model.FavoriteTag
 import com.shizq.bika.core.model.SortOrder
-import com.shizq.bika.core.network.BikaDataSource
 import com.shizq.bika.navigation.DiscoveryAction
 import com.shizq.bika.paging.AdvancedSearchPagingSource
 import com.shizq.bika.paging.ChannelPagingSource
@@ -58,9 +58,9 @@ import kotlinx.coroutines.launch
 /** Feed 生命周期适配层；Paging 3 是列表数据与加载状态的唯一数据源。 */
 @HiltViewModel(assistedFactory = FeedViewModel.Factory::class)
 class FeedViewModel @AssistedInject constructor(
-    private val userPreferencesDataSource: UserPreferencesDataSource,
-    private val historyDao: ReadingHistoryDao,
-    private val api: BikaDataSource,
+    private val userPreferences: UserPreferencesRepository,
+    private val readingHistory: ReadingHistoryRepository,
+    private val comics: ComicsRepository,
     private val channelPagingSourceFactory: ChannelPagingSource.Factory,
     private val knightPagingSourceFactory: KnightPagingSource.Factory,
     private val advancedSearchPagingSourceFactory: AdvancedSearchPagingSource.Factory,
@@ -78,7 +78,7 @@ class FeedViewModel @AssistedInject constructor(
         viewModelScope.launch {
             combine(
                 query.map { it.sort }.distinctUntilChanged(),
-                userPreferencesDataSource.userData
+                userPreferences.userData
                     .map { it.app.continuousScrollEnabled }
                     .distinctUntilChanged(),
             ) { sort, continuous -> sort to continuous }
@@ -88,7 +88,7 @@ class FeedViewModel @AssistedInject constructor(
 
     val uiState = combine(
         query,
-        userPreferencesDataSource.userData,
+        userPreferences.userData,
         pagingController.state,
     ) { query, preferences, paging ->
         val filter = preferences.filter
@@ -123,12 +123,19 @@ class FeedViewModel @AssistedInject constructor(
         initialValue = FeedUiState(),
     )
 
-    /** 独立订阅本地阅读历史映射，在 UI 渲染卡片时 O(1) 注入，避免触发 Paging 流重建影响滚动位置。 */
-    val historyByComicId: StateFlow<Map<String, DetailedHistory>> = historyDao.getDetailedHistories()
-        .map { histories -> histories.associateBy { it.history.id } }
+    /**
+     * 独立订阅本地状态映射，在 UI 渲染卡片时 O(1) 注入，避免触发 Paging 流重建影响滚动位置。
+     *
+     * 映射里不含页码（见 [ComicLocalStatus]），阅读器每秒一次的进度写入只要没改变
+     * 「读到哪一话 / 读完没有」，StateFlow 就不会发射新值，卡片不重组、Paging 流也不重建。
+     *
+     * WhileSubscribed：页面压在回退栈里时停掉数据库订阅；最后一个值会保留，
+     * 返回时先用旧值渲染，再由重新订阅带来的查询结果更新。
+     */
+    val historyByComicId: StateFlow<Map<String, ComicLocalStatus>> = readingHistory.comicLocalStatuses
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.Lazily,
+            started = SharingStarted.WhileSubscribed(5_000),
             initialValue = emptyMap(),
         )
 
@@ -143,7 +150,7 @@ class FeedViewModel @AssistedInject constructor(
         .distinctUntilChanged()
 
     // 仅在启用阅读状态筛选时才订阅历史库参与过滤，平时维持单次空映射，避免阅读记录变更重建 Paging 流影响滚动恢复。
-    private val activeReadingHistory: Flow<Map<String, DetailedHistory>> = filterPolicy
+    private val activeReadingHistory: Flow<Map<String, ComicLocalStatus>> = filterPolicy
         .map { it.readingStatuses.isNotEmpty() }
         .distinctUntilChanged()
         .flatMapLatest { needHistory ->
@@ -204,10 +211,10 @@ class FeedViewModel @AssistedInject constructor(
             DiscoveryAction.ToFavourite -> favouriteComicsPagingSourceFactory.create(sort)
             DiscoveryAction.ToRecent -> recentUpdatesPagingSourceProvider.get()
             DiscoveryAction.ToCollections -> SinglePagePagingSource {
-                api.getCollections().collections.firstOrNull()?.comics.orEmpty()
+                comics.getCollectionComics()
             }
             DiscoveryAction.ToRandom -> SinglePagePagingSource {
-                api.getRandomComics().comics
+                comics.getRandomComics()
             }
         }
 
@@ -240,7 +247,7 @@ class FeedViewModel @AssistedInject constructor(
                     if (topic in excludedTopics) copy(excludedTopics = excludedTopics - topic) else this
                 },
                 toggleLocal = FeedCriteria::toggleExcludedTopic,
-                toggleGlobal = { userPreferencesDataSource.toggleGlobalExcludedTopic(action.topic) },
+                toggleGlobal = { userPreferences.toggleGlobalExcludedTopic(action.topic) },
             )
 
             is FeedAction.ToggleStatus -> query.update {
@@ -254,7 +261,7 @@ class FeedViewModel @AssistedInject constructor(
                     if (status in readingStatuses) copy(readingStatuses = readingStatuses - status) else this
                 },
                 toggleLocal = FeedCriteria::toggleReadingStatus,
-                toggleGlobal = { userPreferencesDataSource.toggleGlobalReadingStatus(action.status.name) },
+                toggleGlobal = { userPreferences.toggleGlobalReadingStatus(action.status.name) },
             )
 
             is FeedAction.ToggleEpisodeRange -> query.update {
@@ -271,8 +278,8 @@ class FeedViewModel @AssistedInject constructor(
                     val drained = excludedTopics
                     (if (drained.isEmpty()) this else copy(excludedTopics = emptySet())) to drained
                 },
-                enableGlobal = { topics -> userPreferencesDataSource.enableGlobalTopicBlock(topics.toList()) },
-                disableGlobal = { userPreferencesDataSource.setExcludeTopicsGlobal(false) },
+                enableGlobal = { topics -> userPreferences.enableGlobalTopicBlock(topics.toList()) },
+                disableGlobal = { userPreferences.setExcludeTopicsGlobal(false) },
             )
 
             is FeedAction.SetGlobalReadingStatusFilter -> setGlobalFilterEnabled(
@@ -282,19 +289,19 @@ class FeedViewModel @AssistedInject constructor(
                     (if (drained.isEmpty()) this else copy(readingStatuses = emptySet())) to drained
                 },
                 enableGlobal = { statuses ->
-                    userPreferencesDataSource.enableGlobalReadingStatus(statuses.mapTo(linkedSetOf()) { it.name })
+                    userPreferences.enableGlobalReadingStatus(statuses.mapTo(linkedSetOf()) { it.name })
                 },
-                disableGlobal = { userPreferencesDataSource.setReadingStatusGlobal(false) },
+                disableGlobal = { userPreferences.setReadingStatusGlobal(false) },
             )
 
             is FeedAction.AddFavorite -> persist {
-                userPreferencesDataSource.updateFavoriteTags { tags ->
+                userPreferences.updateFavoriteTags { tags ->
                     addFavoriteTagToList(tags, action.tag)
                 }
             }
 
             is FeedAction.RemoveFavorite -> persist {
-                userPreferencesDataSource.updateFavoriteTags { tags ->
+                userPreferences.updateFavoriteTags { tags ->
                     removeFavoriteTagFromList(tags, action.tag)
                 }
             }
@@ -302,14 +309,14 @@ class FeedViewModel @AssistedInject constructor(
             is FeedAction.RenameFavorite -> {
                 val name = normalizeFavoriteTagName(action.name) ?: return
                 persist {
-                    userPreferencesDataSource.updateFavoriteTags { tags ->
+                    userPreferences.updateFavoriteTags { tags ->
                         renameFavoriteTagInList(tags, action.tag, name)
                     }
                 }
             }
 
             is FeedAction.MoveFavorite -> persist {
-                userPreferencesDataSource.updateFavoriteTags { tags ->
+                userPreferences.updateFavoriteTags { tags ->
                     moveFavoriteTagInList(tags, action.fromIndex, action.toIndex)
                 }
             }
@@ -317,7 +324,7 @@ class FeedViewModel @AssistedInject constructor(
             is FeedAction.AddCustomFavorite -> {
                 val name = normalizeFavoriteTagName(action.name) ?: return
                 persist {
-                    userPreferencesDataSource.updateFavoriteTags { tags ->
+                    userPreferences.updateFavoriteTags { tags ->
                         addFavoriteTagToList(
                             tags,
                             FavoriteTag(

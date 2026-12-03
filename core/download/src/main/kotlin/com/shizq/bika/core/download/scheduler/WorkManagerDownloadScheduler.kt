@@ -1,6 +1,6 @@
 package com.shizq.bika.core.download.scheduler
 
-import com.shizq.bika.core.database.model.DownloadStatus
+import com.shizq.bika.core.model.download.DownloadStatus
 import com.shizq.bika.core.download.repository.DownloadTaskRepository
 import jakarta.inject.Inject
 import jakarta.inject.Singleton

@@ -6,6 +6,7 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Upsert
 import com.shizq.bika.core.database.model.ChapterProgressEntity
+import com.shizq.bika.core.database.model.ComicLocalStatusRow
 import com.shizq.bika.core.database.model.DetailedHistory
 import com.shizq.bika.core.database.model.ReadingHistoryEntity
 import kotlinx.coroutines.flow.Flow
@@ -86,6 +87,36 @@ interface ReadingHistoryDao {
      * 建成对象，再丢弃除首条外的所有数据。历史积累到几百条时，
      * Dashboard 冷启和每次历史写入都要付这份代价。
      */
+    /**
+     * 列表卡片用的轻量本地状态：每本漫画一行，只带收藏标记与读到的最远章节。
+     *
+     * 列表页（Feed、排行榜）应使用这个查询而不是 [getDetailedHistories]。后者每次
+     * 失效都要读出整张 readingHistory 与全部 chapterProgress 并逐行建对象，而阅读器
+     * 翻页时每秒写一次进度，回退栈里每个存活的列表页都会跟着重查一遍。
+     *
+     * 最远章节用关联子查询取 `MAX(chapterId)`：chapterProgress 的主键是
+     * `(historyId, chapterId)`，这一步直接走主键索引，不扫表。`chapterId > 0`
+     * 排除占位进度，与列表状态的判定口径一致。
+     */
+    @Query(
+        """
+        SELECT h.id AS comicId,
+               h.isFavourited AS isFavourited,
+               h.epsCount AS epsCount,
+               p.chapterId AS furthestChapterId,
+               p.currentPage AS furthestCurrentPage,
+               p.pageCount AS furthestPageCount
+        FROM readingHistory AS h
+        LEFT JOIN chapterProgress AS p
+               ON p.historyId = h.id
+              AND p.chapterId = (
+                  SELECT MAX(c.chapterId) FROM chapterProgress AS c
+                  WHERE c.historyId = h.id AND c.chapterId > 0
+              )
+        """,
+    )
+    fun observeComicLocalStatuses(): Flow<List<ComicLocalStatusRow>>
+
     @Transaction
     @Query("SELECT * FROM readingHistory ORDER BY lastInteractionAt DESC LIMIT 1")
     fun getLatestDetailedHistory(): Flow<DetailedHistory?>

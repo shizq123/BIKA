@@ -1,11 +1,11 @@
 package com.shizq.bika.core.network.auth
 
-import com.shizq.bika.core.datastore.UserCredentialsDataSource
 import com.shizq.bika.core.message.MessageDuration
 import com.shizq.bika.core.message.MessageId
 import com.shizq.bika.core.message.MessageReporter
 import com.shizq.bika.core.message.UiText
 import com.shizq.bika.core.message.reportWarning
+import com.shizq.bika.core.network.SessionTokenStore
 import io.github.oshai.kotlinlogging.KotlinLogging
 import jakarta.inject.Inject
 import jakarta.inject.Singleton
@@ -30,7 +30,7 @@ enum class SessionExpiryReason {
  * **会话终止，交还给用户显式登录**。
  *
  * 终止动作只清 token，不清用户名/密码：
- * - 清 token 会让 [UserCredentialsDataSource.userData] 的 token 变空，
+ * - 清 token 会让登录态的数据源变空，
  *   MainActivityViewModel 据此把 isLoggedIn 翻成 false，根节点切回认证图，
  *   路由跳转因此是数据驱动的，不需要额外的导航事件。
  * - 保留用户名/密码使登录页仍能预填，减少重新登录的输入成本。
@@ -40,7 +40,7 @@ enum class SessionExpiryReason {
  */
 @Singleton
 class SessionManager @Inject constructor(
-    private val userCredentialsDataSource: UserCredentialsDataSource,
+    private val tokenStore: SessionTokenStore,
     private val messageReporter: MessageReporter,
 ) {
     /**
@@ -63,7 +63,7 @@ class SessionManager @Inject constructor(
         }
         logger.info { "会话终止：$reason，清除本地 token" }
         withContext(NonCancellable) {
-            userCredentialsDataSource.setToken(null)
+            tokenStore.clearToken()
         }
         messageReporter.reportWarning(
             text = UiText.of("登录已过期，请重新登录"),

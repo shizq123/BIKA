@@ -2,17 +2,17 @@ package com.shizq.bika.paging
 
 import androidx.paging.PagingSource
 import androidx.paging.PagingState
+import com.shizq.bika.core.data.model.nextPageKey
+import com.shizq.bika.core.data.repository.ComicsRepository
 import com.shizq.bika.core.model.ComicSummary
 import com.shizq.bika.core.model.SortOrder
-import com.shizq.bika.core.network.BikaDataSource
-import com.shizq.bika.core.network.model.nextPageKey
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
 
 class ChannelPagingSource @AssistedInject constructor(
-    private val api: BikaDataSource,
+    private val comics: ComicsRepository,
     @Assisted private val channel: String,
     @Assisted private val sort: SortOrder,
 ) : PagingSource<Int, ComicSummary>(), PageInfoReporting {
@@ -22,20 +22,14 @@ class ChannelPagingSource @AssistedInject constructor(
         val page = params.key ?: 1
 
         return try {
-            val response = api.searchComics(
-                topic = channel,
-                sort = sort,
-                page = page
-            )
-
-            val comicsPage = response.comics
+            val result = comics.getChannelComics(channel, sort, page)
 
             LoadResult.Page<Int, ComicSummary>(
-                data = comicsPage.docs,
+                data = result.items,
                 prevKey = null,
-                nextKey = comicsPage.nextPageKey(page)
+                nextKey = result.nextPageKey(page)
             ).also {
-                onPageInfoLoaded?.invoke(comicsPage.pages, comicsPage.total)
+                onPageInfoLoaded?.invoke(result.totalPages, result.totalCount)
             }
         } catch (e: CancellationException) {
             throw e

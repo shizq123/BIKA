@@ -5,26 +5,21 @@ package com.shizq.bika.feature.comicdetail.impl.statemachine
 import android.util.Log
 import com.freeletics.flowredux2.FlowReduxStateMachineFactory
 import com.freeletics.flowredux2.initializeWith
-import com.shizq.bika.core.database.dao.ReadingHistoryDao
-import com.shizq.bika.core.database.model.ReadingHistoryEntity
-import com.shizq.bika.core.network.BikaDataSource
-import com.shizq.bika.core.network.runCatchingApi
-import com.shizq.bika.feature.comicdetail.impl.ComicDetail
+import com.shizq.bika.core.coroutine.runCatchingApi
+import com.shizq.bika.core.data.repository.ComicsRepository
+import com.shizq.bika.core.data.repository.ReadingHistoryRepository
 import com.shizq.bika.feature.comicdetail.impl.UnitedDetailsAction
 import com.shizq.bika.feature.comicdetail.impl.UnitedDetailsUiState
-import com.shizq.bika.feature.comicdetail.impl.toComicDetail
-import com.shizq.bika.feature.comicdetail.impl.toComicSummaryList
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlin.time.Clock
 
 class UnitedDetailsStateMachine @AssistedInject constructor(
-    private val network: BikaDataSource,
-    private val historyDao: ReadingHistoryDao,
+    private val comics: ComicsRepository,
+    private val readingHistory: ReadingHistoryRepository,
     // 原名 id：与"评论 id"在状态机和 ViewModel 里同名同类型，传错编译器不拦
     @Assisted private val comicId: String,
 ) : FlowReduxStateMachineFactory<UnitedDetailsUiState, UnitedDetailsAction>() {
@@ -37,9 +32,9 @@ class UnitedDetailsStateMachine @AssistedInject constructor(
                     runCatchingApi {
                         coroutineScope {
                             val detailDeferred =
-                                async { network.getComicDetails(comicId).toComicDetail() }
+                                async { comics.getComicDetail(comicId) }
                             val recommendationsDeferred = async {
-                                network.getRecommendations(comicId).toComicSummaryList()
+                                comics.getRecommendations(comicId)
                             }
                             detailDeferred.await() to recommendationsDeferred.await()
                         }
@@ -49,7 +44,7 @@ class UnitedDetailsStateMachine @AssistedInject constructor(
                             // 后者在每次 mutate（点赞/收藏/展开回复）后是否重新触发，
                             // 取决于 flowredux2 的 re-entry 语义。加载成功恰好发生一次，
                             // 语义明确且与原先的意图等价。
-                            historyDao.upsertHistory(detail.toHistoryEntity(comicId))
+                            readingHistory.recordVisit(comicId, detail)
                             Log.d(
                                 TAG,
                                 "Upsert history for '${detail.title}' with full comic details."
@@ -71,13 +66,10 @@ class UnitedDetailsStateMachine @AssistedInject constructor(
                 on<UnitedDetailsAction.ToggleLike> {
                     val currentDetail = snapshot.detail
 
-                    runCatchingApi { network.toggleComicLike(snapshot.id) }.fold(
-                        onSuccess = { r ->
-                            val isLiked = when (r.action) {
-                                ACTION_LIKE -> true
-                                ACTION_UNLIKE -> false
-                                else -> currentDetail.isLiked
-                            }
+                    runCatchingApi { comics.toggleLike(snapshot.id) }.fold(
+                        onSuccess = { toggled ->
+                            // null：服务端返回了无法识别的动作，保持原状态
+                            val isLiked = toggled ?: currentDetail.isLiked
                             mutate {
                                 copy(detail = currentDetail.copy(isLiked = isLiked))
                             }
@@ -91,15 +83,10 @@ class UnitedDetailsStateMachine @AssistedInject constructor(
                 on<UnitedDetailsAction.ToggleFavorite> {
                     val currentDetail = snapshot.detail
 
-                    runCatchingApi { network.toggleComicFavourite(snapshot.id) }.fold(
-                        onSuccess = { r ->
-                            val isFavourited = when (r.action) {
-                                ACTION_FAVORITE -> true
-                                ACTION_UN_FAVORITE -> false
-                                else -> currentDetail.isFavourited
-                            }
-                            // Room 的 suspend 方法自带调度，不需要外层再包 Dispatchers.IO
-                            historyDao.updateIsFavourited(snapshot.id, isFavourited)
+                    runCatchingApi { comics.toggleFavourite(snapshot.id) }.fold(
+                        onSuccess = { toggled ->
+                            val isFavourited = toggled ?: currentDetail.isFavourited
+                            readingHistory.setFavourited(snapshot.id, isFavourited)
                             Log.d(
                                 TAG,
                                 "Sync isFavourited for '${snapshot.id}' to local database: $isFavourited"
@@ -130,24 +117,6 @@ class UnitedDetailsStateMachine @AssistedInject constructor(
     }
 
     private companion object {
-        const val ACTION_LIKE = "like"
-        const val ACTION_UNLIKE = "unlike"
-        const val ACTION_FAVORITE = "favourite"
-        const val ACTION_UN_FAVORITE = "un_favourite"
         private const val TAG = "UnitedDetailsStateMachine"
     }
 }
-
-private fun ComicDetail.toHistoryEntity(comicId: String) = ReadingHistoryEntity(
-    id = comicId,
-    title = title,
-    author = author,
-    coverUrl = cover,
-    lastInteractionAt = Clock.System.now(),
-    categories = categories,
-    pagesCount = pagesCount,
-    epsCount = epsCount,
-    finished = finished,
-    totalLikes = totalLikes,
-    isFavourited = isFavourited
-)

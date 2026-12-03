@@ -6,8 +6,12 @@ import androidx.paging.LoadState
 import androidx.paging.PagingDataEvent
 import androidx.paging.PagingDataPresenter
 import androidx.paging.PagingSource
+import com.shizq.bika.core.data.repository.DataStoreUserPreferencesRepository
+import com.shizq.bika.core.data.repository.NetworkComicsRepository
+import com.shizq.bika.core.data.repository.RoomReadingHistoryRepository
 import com.shizq.bika.core.database.dao.ReadingHistoryDao
 import com.shizq.bika.core.database.model.ChapterProgressEntity
+import com.shizq.bika.core.database.model.ComicLocalStatusRow
 import com.shizq.bika.core.database.model.DetailedHistory
 import com.shizq.bika.core.database.model.ReadingHistoryEntity
 import com.shizq.bika.core.datastore.UserPreferencesDataSource
@@ -380,7 +384,7 @@ class FeedPaginationIntegrationTest(private val feed: String) {
         firstRead: CompletableDeferred<Unit>? = null,
         pending: PendingSecondPage? = null,
     ) : Closeable {
-        val preferences = UserPreferencesDataSource(InMemoryDataStore(continuous, firstRead))
+        val preferences = DataStoreUserPreferencesRepository(UserPreferencesDataSource(InMemoryDataStore(continuous, firstRead)))
         val requests = mutableListOf<Request>()
         val completedPages = mutableListOf<Int>()
         val sources = mutableListOf<PagingSource<Int, ComicSummary>>()
@@ -426,27 +430,27 @@ class FeedPaginationIntegrationTest(private val feed: String) {
                 json(Json { ignoreUnknownKeys = true; coerceInputValues = true })
             }
         }
-        private val api = BikaDataSource(client)
+        private val comics = NetworkComicsRepository(BikaDataSource(client))
         val vm = FeedViewModel(
-            userPreferencesDataSource = preferences,
-            historyDao = EmptyReadingHistoryDao,
-            api = api,
+            userPreferences = preferences,
+            readingHistory = RoomReadingHistoryRepository(EmptyReadingHistoryDao),
+            comics = comics,
             channelPagingSourceFactory = object : ChannelPagingSource.Factory {
                 override fun create(channel: String, sort: SortOrder) =
-                    track(ChannelPagingSource(api, channel, sort))
+                    track(ChannelPagingSource(comics, channel, sort))
             },
             knightPagingSourceFactory = object : KnightPagingSource.Factory {
                 override fun create(knightId: String, sort: SortOrder) =
-                    track(KnightPagingSource(api, knightId, sort))
+                    track(KnightPagingSource(comics, knightId, sort))
             },
             advancedSearchPagingSourceFactory = object : AdvancedSearchPagingSource.Factory {
                 override fun create(query: String, sort: SortOrder) =
-                    track(AdvancedSearchPagingSource(api, query, sort))
+                    track(AdvancedSearchPagingSource(comics, query, sort))
             },
             favouriteComicsPagingSourceFactory = object : FavouriteComicsPagingSource.Factory {
-                override fun create(sort: SortOrder) = track(FavouriteComicsPagingSource(api, sort))
+                override fun create(sort: SortOrder) = track(FavouriteComicsPagingSource(comics, sort))
             },
-            recentUpdatesPagingSourceProvider = Provider { track(RecentUpdatesPagingSource(api)) },
+            recentUpdatesPagingSourceProvider = Provider { track(RecentUpdatesPagingSource(comics)) },
             currentAction = when (feed) {
                 "Channel" -> DiscoveryAction.Channel("synthetic-channel")
                 "AdvancedSearch" -> DiscoveryAction.AdvancedSearch("synthetic-query")
@@ -521,6 +525,7 @@ class FeedPaginationIntegrationTest(private val feed: String) {
         override suspend fun upsertChapterProgress(progress: ChapterProgressEntity) = Unit
         override suspend fun upsertChapterProgressList(progressList: List<ChapterProgressEntity>) = Unit
         override fun getDetailedHistories(): Flow<List<DetailedHistory>> = flowOf(emptyList())
+        override fun observeComicLocalStatuses(): Flow<List<ComicLocalStatusRow>> = flowOf(emptyList())
         override fun getLatestDetailedHistory(): Flow<DetailedHistory?> = flowOf(null)
         override suspend fun getDetailedHistoryById(id: String): DetailedHistory? = null
         override suspend fun updateLastReadAt(id: String, newTimestamp: Instant): Int = 0

@@ -1,55 +1,52 @@
 package com.shizq.bika.util
 
-import com.shizq.bika.core.database.model.ChapterProgressEntity
-import com.shizq.bika.core.database.model.DetailedHistory
-import com.shizq.bika.core.database.model.isCompleted
+import com.shizq.bika.core.data.model.ComicLocalStatus
 import com.shizq.bika.core.model.ComicReadingStatus
 import com.shizq.bika.core.model.ComicSummary
 
-/**
- * 将本地收藏状态与阅读进度注入漫画列表。
- *
- * 推荐在 ViewModel 层通过 combine(网络数据 Flow, historyDao.getDetailedHistories()) 调用，
- * 使数据库中的收藏与阅读记录变化能够实时反映到 UI。
- */
-fun List<ComicSummary>.injectLocalStatusFrom(histories: List<DetailedHistory>): List<ComicSummary> {
-    if (histories.isEmpty()) {
-        return if (none { it.readingStatus != null }) this else map { it.copy(readingStatus = null) }
-    }
-    // 建立 id -> DetailedHistory 的映射，避免对每个 comic 都线性扫描。
-    val historyMap = histories.associateBy { it.history.id }
-    return map { comic -> comic.injectFromHistoryMap(historyMap) }
+/** 将本地收藏状态与阅读进度注入漫画列表。 */
+fun List<ComicSummary>.injectLocalStatus(statusByComicId: Map<String, ComicLocalStatus>): List<ComicSummary> {
+    if (statusByComicId.isEmpty() && none { it.readingStatus != null }) return this
+    return map { it.injectFromHistoryMap(statusByComicId) }
 }
 
 /**
- * 使用调用方预先构建的映射，为单个漫画注入本地收藏状态与阅读状态。
+ * 为单个漫画注入本地收藏状态与阅读状态。
+ *
+ * 本地没有记录时保留网络返回的收藏状态，但清掉阅读状态：记录被删除后，
+ * 卡片上不该还留着旧的「已读完」标签。
  */
 fun ComicSummary.injectFromHistoryMap(
-    historyMap: Map<String, DetailedHistory>,
+    statusByComicId: Map<String, ComicLocalStatus>,
 ): ComicSummary {
-    val detailed = historyMap[id]
+    val local = statusByComicId[id]
         ?: return if (readingStatus == null) this else copy(readingStatus = null)
-    val effectiveEpsCount = if (epsCount > 0) epsCount else detailed.history.epsCount
-    val status = resolveReadingStatus(effectiveEpsCount, detailed.progressList)
+    val effectiveEpsCount = if (epsCount > 0) epsCount else local.epsCount
+    val status = resolveReadingStatus(
+        episodeCount = effectiveEpsCount,
+        furthestChapterOrder = local.furthestChapterOrder,
+        furthestChapterCompleted = local.furthestChapterCompleted,
+    )
     return copy(
-        isFavourited = detailed.history.isFavourited,
+        isFavourited = local.isFavourited,
         readingStatus = status,
     )
 }
 
 /**
- * 根据作品总章节数与本地章节进度解析阅读状态；重读较早章节不会降低已到达的最远章节。
+ * 根据作品总章节数与读到的最远章节解析阅读状态。
+ * 以「最远章节」而非「最近阅读的章节」为准，所以重读较早章节不会让状态降级。
  */
 internal fun resolveReadingStatus(
     episodeCount: Int,
-    progressList: List<ChapterProgressEntity>,
+    furthestChapterOrder: Int?,
+    furthestChapterCompleted: Boolean,
 ): ComicReadingStatus? {
-    val furthest = progressList.filter { it.chapterId > 0 }.maxByOrNull { it.chapterId }
-        ?: return null
+    if (furthestChapterOrder == null) return null
     return when {
         episodeCount <= 0 -> ComicReadingStatus.Read
-        furthest.chapterId < episodeCount -> ComicReadingStatus.HasUpdates
-        furthest.chapterId >= episodeCount && furthest.isCompleted -> ComicReadingStatus.Completed
+        furthestChapterOrder < episodeCount -> ComicReadingStatus.HasUpdates
+        furthestChapterCompleted -> ComicReadingStatus.Completed
         else -> ComicReadingStatus.Read
     }
 }
