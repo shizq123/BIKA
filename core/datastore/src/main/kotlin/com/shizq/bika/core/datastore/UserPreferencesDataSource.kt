@@ -104,6 +104,10 @@ class UserPreferencesDataSource @Inject constructor(
         it.copy(download = it.download.copy(maxConcurrentDownloads = count))
     }
 
+    suspend fun setShowDownloadNotification(enabled: Boolean) = edit {
+        it.copy(download = it.download.copy(showDownloadNotification = enabled))
+    }
+
     suspend fun setEyeCareEnabled(enabled: Boolean) = edit {
         it.copy(reader = it.reader.copy(eyeCare = it.reader.eyeCare.copy(enabled = enabled)))
     }

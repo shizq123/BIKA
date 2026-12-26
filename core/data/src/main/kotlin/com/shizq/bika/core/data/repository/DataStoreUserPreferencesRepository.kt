@@ -68,6 +68,9 @@ class DataStoreUserPreferencesRepository @Inject constructor(
 
     override suspend fun setMaxConcurrentDownloads(count: Int) = dataSource.setMaxConcurrentDownloads(count)
 
+    override suspend fun setShowDownloadNotification(enabled: Boolean) =
+        dataSource.setShowDownloadNotification(enabled)
+
     override suspend fun updateDnsSettings(
         apiDns: Set<String>,
         imageDns: Set<String>,

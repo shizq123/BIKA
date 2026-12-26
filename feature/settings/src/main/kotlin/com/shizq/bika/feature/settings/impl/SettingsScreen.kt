@@ -1,5 +1,6 @@
 package com.shizq.bika.feature.settings.impl
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NetworkCheck
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ThumbUp
@@ -63,6 +65,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shizq.bika.core.common.BikaLog
@@ -92,6 +96,16 @@ fun SettingsScreen(
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+
+    // Android 13+ 开启常驻下载通知前请求 POST_NOTIFICATIONS；
+    // 即使被拒绝也仍然保存开关，仅提示通知可能不显示。
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (!granted) {
+            showToast(context, "未授予通知权限，常驻通知可能不显示")
+        }
+    }
 
     val activity = context as? ComponentActivity
     val effectiveUpdateViewModel: UpdateViewModel = updateViewModel ?: if (activity != null) {
@@ -132,6 +146,12 @@ fun SettingsScreen(
         onToggleIsLoggingEnabled = viewModel::updateIsLoggingEnabled,
         onToggleDownloadOverWifiOnly = viewModel::updateDownloadOverWifiOnly,
         onUpdateMaxConcurrentDownloads = viewModel::updateMaxConcurrentDownloads,
+        onToggleShowDownloadNotification = { enabled ->
+            if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            viewModel.updateShowDownloadNotification(enabled)
+        },
         onToggleSecureScreenEnabled = viewModel::updateSecureScreenEnabled,
         onToggleUsePredictiveBack = viewModel::updateUsePredictiveBack,
         onToggleContinuousScrollEnabled = viewModel::updateContinuousScrollEnabled,
@@ -216,6 +236,7 @@ fun SettingsContent(
     onToggleIsLoggingEnabled: (enabled: Boolean) -> Unit = {},
     onToggleDownloadOverWifiOnly: (enabled: Boolean) -> Unit = {},
     onUpdateMaxConcurrentDownloads: (count: Int) -> Unit = {},
+    onToggleShowDownloadNotification: (enabled: Boolean) -> Unit = {},
     onToggleSecureScreenEnabled: (enabled: Boolean) -> Unit = {},
     onToggleUsePredictiveBack: (enabled: Boolean) -> Unit = {},
     onToggleContinuousScrollEnabled: (enabled: Boolean) -> Unit = {},
@@ -412,6 +433,13 @@ fun SettingsContent(
                                 selectedValue = settingsUiState.maxConcurrentDownloads,
                                 optionToText = { "$it 个章节" },
                                 onOptionSelected = onUpdateMaxConcurrentDownloads
+                            )
+                            SwitchPreference(
+                                title = "通知栏显示下载详情",
+                                summary = "开启后显示常驻通知并提升下载保活能力（需通知权限）",
+                                iconVector = Icons.Default.Notifications,
+                                checked = settingsUiState.showDownloadNotification,
+                                onCheckedChange = onToggleShowDownloadNotification
                             )
                         }
                     }

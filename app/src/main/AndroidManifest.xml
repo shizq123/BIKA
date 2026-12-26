@@ -6,6 +6,10 @@
 
     <!-- 存储均使用应用专属目录 (getExternalFilesDir)，无需外部存储权限 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- 下载前台服务（dataSync 类型）保活 + 常驻通知 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Android 13+ 展示下载常驻通知需要通知权限 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- APK 更新安装（Android 8.0+ 需用户授权"安装未知应用"） -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
@@ -45,6 +49,13 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+        <!-- WorkManager 前台服务：Android 14+ 必须声明 dataSync 类型，
+             否则 setForeground 会抛异常导致保活与常驻通知失效 -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+
     </application>
 
     <queries>

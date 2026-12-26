@@ -8,6 +8,7 @@ import com.shizq.bika.core.data.repository.AuthRepository
 import com.shizq.bika.core.data.repository.ImageCacheRepository
 import com.shizq.bika.core.data.repository.UserPreferencesRepository
 import com.shizq.bika.core.data.repository.UserRepository
+import com.shizq.bika.core.download.scheduler.DownloadScheduler
 import com.shizq.bika.core.message.MessageReporter
 import com.shizq.bika.core.model.theme.DarkThemeConfig
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -35,6 +36,7 @@ class SettingsViewModel @Inject constructor(
     private val userRepository: UserRepository,
     private val imageCache: ImageCacheRepository,
     private val messageReporter: MessageReporter,
+    private val downloadScheduler: DownloadScheduler,
 ) : ViewModel() {
     val settingsUiState = userPreferences.userData.map {
         SettingsUiState.Success(
@@ -44,6 +46,7 @@ class SettingsViewModel @Inject constructor(
             isLoggingEnabled = it.network.isLoggingEnabled,
             downloadOverWifiOnly = it.download.overWifiOnly,
             maxConcurrentDownloads = it.download.maxConcurrentDownloads,
+            showDownloadNotification = it.download.showDownloadNotification,
             secureScreenEnabled = it.app.secureScreenEnabled,
             usePredictiveBack = it.app.predictiveBackEnabled,
             continuousScrollEnabled = it.app.continuousScrollEnabled,
@@ -117,6 +120,16 @@ class SettingsViewModel @Inject constructor(
     fun updateDownloadOverWifiOnly(enabled: Boolean) {
         viewModelScope.launch {
             userPreferences.setDownloadOverWifiOnly(enabled)
+            if (!enabled) {
+                // 关闭“仅 Wi‑Fi 下载”后，处于 WAITING_FOR_NETWORK(WIFI_REQUIRED) 的任务应尽快恢复
+                downloadScheduler.onNetworkAvailable()
+            }
+        }
+    }
+
+    fun updateShowDownloadNotification(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferences.setShowDownloadNotification(enabled)
         }
     }
 
@@ -192,6 +205,7 @@ sealed interface SettingsUiState {
         val isLoggingEnabled: Boolean,
         val downloadOverWifiOnly: Boolean,
         val maxConcurrentDownloads: Int,
+        val showDownloadNotification: Boolean,
         val secureScreenEnabled: Boolean,
         val usePredictiveBack: Boolean,
         val continuousScrollEnabled: Boolean,
