@@ -65,6 +65,27 @@ interface DownloadTaskRepository {
 
     suspend fun resetInterruptedTasks(): Int
     suspend fun countRunningTasks(): Int
+    suspend fun countWaitingForNetworkTasks(): Int
+
+    /**
+     * 是否还有活跃任务（PENDING / DOWNLOADING / WAITING_FOR_NETWORK）。
+     * 单条查询，避免分多次读取时任务状态迁移造成漏计数。
+     */
+    suspend fun hasSchedulableTasks(): Boolean
+
+    /**
+     * 看门狗：把 `updatedAt < staleBefore` 的 DOWNLOADING 任务置为 FAILED（TIMEOUT），
+     * 返回被标记的任务（含旧 token，供取消具体 Work）。
+     */
+    suspend fun markStaleDownloadingTasksFailed(staleBefore: Long, now: Long): List<StaleDownloadingTask>
+
+    /**
+     * 重置超时 DOWNLOADING 任务回 PENDING，返回被重置的任务（含旧 token）。
+     */
+    suspend fun resetStaleDownloadingTasks(staleBefore: Long, now: Long): List<StaleDownloadingTask>
+
+    /** 把全部 FAILED 任务重置回 PENDING，返回受影响行数。 */
+    suspend fun resetFailedTasks(now: Long): Int
 
     suspend fun getDispatchableTasks(
         now: Long,
@@ -85,6 +106,15 @@ interface DownloadTaskRepository {
         downloadedPages: Int,
         totalPages: Int,
     )
+
+    /** 轻量心跳，仅刷新 updatedAt，避免长时间无进度阶段被看门狗误判超时 */
+    suspend fun touchTaskOwned(taskId: String, workerToken: String)
+
+    /**
+     * Worker 被停止/取消时释放自己持有的 DOWNLOADING 任务回 PENDING。
+     * 仅当任务仍为 DOWNLOADING 且 token 匹配时生效。
+     */
+    suspend fun releaseOwnedDownloadingTask(taskId: String, workerToken: String)
 
     suspend fun markCompletedOwned(
         taskId: String,

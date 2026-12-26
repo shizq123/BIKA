@@ -2,6 +2,7 @@ package com.shizq.bika.core.download.repository
 
 import com.shizq.bika.core.database.dao.ClaimTaskOutcome
 import com.shizq.bika.core.database.dao.DownloadTaskDao
+import com.shizq.bika.core.database.dao.StaleDownloadingTask as StaleDownloadingTaskEntity
 import com.shizq.bika.core.model.download.DownloadErrorCode
 import com.shizq.bika.core.model.download.DownloadStatus
 import com.shizq.bika.core.download.model.DownloadTask
@@ -228,14 +229,37 @@ class RoomDownloadTaskRepository @Inject constructor(
     }
 
     override suspend fun resetInterruptedTasks(): Int {
-        return downloadTaskDao.replaceStatus(
-            sourceStatus = DownloadStatus.DOWNLOADING,
-            targetStatus = DownloadStatus.PENDING,
-            errorCode = DownloadErrorCode.NONE,
-            errorMessage = "",
-            updatedAt = clock.now(),
+        return downloadTaskDao.resetInterruptedDownloadingTasks(
+            now = clock.now().toEpochMilliseconds(),
         )
     }
+
+    override suspend fun countWaitingForNetworkTasks(): Int =
+        downloadTaskDao.countTasksByStatus(DownloadStatus.WAITING_FOR_NETWORK)
+
+    override suspend fun hasSchedulableTasks(): Boolean =
+        downloadTaskDao.hasTasksWithStatuses(SCHEDULABLE_STATUSES)
+
+    override suspend fun markStaleDownloadingTasksFailed(
+        staleBefore: Long,
+        now: Long,
+    ): List<StaleDownloadingTask> =
+        downloadTaskDao.markStaleDownloadingTasksFailed(
+            staleBefore = staleBefore,
+            now = now,
+        ).map { it.asExternalModel() }
+
+    override suspend fun resetStaleDownloadingTasks(
+        staleBefore: Long,
+        now: Long,
+    ): List<StaleDownloadingTask> =
+        downloadTaskDao.resetStaleDownloadingToPending(
+            staleBefore = staleBefore,
+            now = now,
+        ).map { it.asExternalModel() }
+
+    override suspend fun resetFailedTasks(now: Long): Int =
+        downloadTaskDao.resetFailedToPending(now = now)
 
     override suspend fun tryClaimTask(
         taskId: String,
@@ -284,6 +308,22 @@ class RoomDownloadTaskRepository @Inject constructor(
             workerToken = workerToken,
             downloadedPages = downloadedPages,
             totalPages = totalPages,
+            now = clock.now().toEpochMilliseconds(),
+        )
+    }
+
+    override suspend fun touchTaskOwned(taskId: String, workerToken: String) {
+        downloadTaskDao.touchTaskOwned(
+            taskId = taskId,
+            workerToken = workerToken,
+            now = clock.now().toEpochMilliseconds(),
+        )
+    }
+
+    override suspend fun releaseOwnedDownloadingTask(taskId: String, workerToken: String) {
+        downloadTaskDao.releaseOwnedDownloadingTask(
+            taskId = taskId,
+            workerToken = workerToken,
             now = clock.now().toEpochMilliseconds(),
         )
     }
@@ -352,3 +392,6 @@ class RoomDownloadTaskRepository @Inject constructor(
         downloadTaskDao.requeueWaitingForNetworkTasks(now = now)
 
 }
+
+private fun StaleDownloadingTaskEntity.asExternalModel(): StaleDownloadingTask =
+    StaleDownloadingTask(taskId = id, workerToken = workerToken)

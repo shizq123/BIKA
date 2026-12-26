@@ -67,6 +67,7 @@ class DefaultChapterDownloadExecutor @Inject constructor(
     override suspend fun execute(
         task: DownloadTask,
         workerToken: String,
+        onProgress: (suspend (downloadedPages: Int, totalPages: Int) -> Unit)?,
     ): ChapterDownloadResult =
         withContext(Dispatchers.IO) {
             try {
@@ -74,7 +75,7 @@ class DefaultChapterDownloadExecutor @Inject constructor(
 
                 ensureNetworkConstraints(constraints)
 
-                val pageUrls = fetchAllPageUrls(task, constraints)
+                val pageUrls = fetchAllPageUrls(task, workerToken, constraints)
                 if (pageUrls.isEmpty()) {
                     return@withContext ChapterDownloadResult.Failed(
                         errorCode = DownloadErrorCode.NO_IMAGES_FOUND,
@@ -98,6 +99,7 @@ class DefaultChapterDownloadExecutor @Inject constructor(
                     workerToken = workerToken,
                     repository = repository,
                     clock = clock,
+                    onProgress = onProgress,
                 )
 
                 // 先同步一次恢复后的初始进度
@@ -189,6 +191,7 @@ class DefaultChapterDownloadExecutor @Inject constructor(
 
     private suspend fun fetchAllPageUrls(
         task: DownloadTask,
+        workerToken: String,
         constraints: DownloadConstraints,
     ): List<String> {
         val allPages = mutableListOf<String>()
@@ -197,6 +200,8 @@ class DefaultChapterDownloadExecutor @Inject constructor(
         while (true) {
             currentCoroutineContext().ensureActive()
             ensureNetworkConstraints(constraints)
+            // 拉取页列表阶段没有页级进度，周期心跳刷新 updatedAt，避免被 5 分钟看门狗误判超时
+            repository.touchTaskOwned(taskId = task.id, workerToken = workerToken)
 
             val response = network.getChapterPages(
                 id = task.comicId,
@@ -401,6 +406,7 @@ class DefaultChapterDownloadExecutor @Inject constructor(
         private val workerToken: String,
         private val repository: DownloadTaskRepository,
         private val clock: Clock,
+        private val onProgress: (suspend (downloadedPages: Int, totalPages: Int) -> Unit)? = null,
     ) {
         private val mutex = Mutex()
 
@@ -441,6 +447,8 @@ class DefaultChapterDownloadExecutor @Inject constructor(
                 lastEmitAtMs = nowMs
                 lastDownloadedPages = downloadedPages
                 lastProgress = progress
+
+                onProgress?.invoke(downloadedPages, totalPages)
             }
         }
     }

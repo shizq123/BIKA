@@ -31,6 +31,15 @@ interface DownloadScheduler {
 
     suspend fun restorePendingTasks(limit: Int = Int.MAX_VALUE)
 
+    /**
+     * 重置卡死任务：超时无进度的 DOWNLOADING + 所有 WAITING_FOR_NETWORK → PENDING，
+     * 并取消旧的底层 Work、重新触发调度。返回被重置的任务数。
+     */
+    suspend fun resetStuckTasks(): Int
+
+    /** 重置全部 FAILED 任务 → PENDING，返回被重置的数量。 */
+    suspend fun resetFailedTasks(): Int
+
     /** 网络恢复后触发，把 WAITING_FOR_NETWORK 拉回调度 */
     suspend fun onNetworkAvailable()
 }

@@ -1,5 +1,6 @@
 package com.shizq.bika.core.database.dao
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Delete
 import androidx.room.Query
@@ -225,6 +226,23 @@ interface DownloadTaskDao {
         status: DownloadStatus,
     ): Int
 
+    /**
+     * 是否还有活跃任务（PENDING / DOWNLOADING / WAITING_FOR_NETWORK）。
+     *
+     * 单条 EXISTS 查询，避免分多次读取时任务在读取间发生状态迁移而漏计数
+     * （例如最后一个 PENDING 在两次计数之间被认领成 DOWNLOADING）。
+     * 不按 `next_schedule_at` 过滤：远期退避任务也维持低频轮询。
+     */
+    @Query(
+        """
+    SELECT EXISTS(
+        SELECT 1 FROM downloadTask
+        WHERE status IN (:statuses)
+    )
+"""
+    )
+    suspend fun hasTasksWithStatuses(statuses: List<String>): Boolean
+
     @Query(
         """
     UPDATE downloadTask
@@ -380,6 +398,183 @@ interface DownloadTaskDao {
         pendingStatus: DownloadStatus = DownloadStatus.PENDING,
     ): Int
 
+    /**
+     * 把 `updatedAt < staleBefore` 的 DOWNLOADING 任务置为 FAILED（看门狗超时）。
+     * 不递增 retryCount（不自动重试，由用户手动重置）。
+     */
+    @Query(
+        """
+    UPDATE downloadTask
+    SET status = :failedStatus,
+        worker_token = NULL,
+        errorCode = :errorCode,
+        errorMessage = :errorMessage,
+        updatedAt = :now
+    WHERE status = :downloadingStatus
+      AND updatedAt < :staleBefore
+"""
+    )
+    suspend fun markStaleDownloadingFailed(
+        staleBefore: Long,
+        now: Long,
+        errorCode: String = "TIMEOUT",
+        errorMessage: String = "下载超时（超过 5 分钟无进度更新）",
+        failedStatus: DownloadStatus = DownloadStatus.FAILED,
+        downloadingStatus: DownloadStatus = DownloadStatus.DOWNLOADING,
+    ): Int
+
+    /** 查询超时无进度的 DOWNLOADING 任务（带当前 worker_token，供上层按 token 取消具体 Work）。 */
+    @Query(
+        """
+    SELECT id, worker_token FROM downloadTask
+    WHERE status = :downloadingStatus
+      AND updatedAt < :staleBefore
+"""
+    )
+    suspend fun getStaleDownloadingTasks(
+        staleBefore: Long,
+        downloadingStatus: DownloadStatus = DownloadStatus.DOWNLOADING,
+    ): List<StaleDownloadingTask>
+
+    /**
+     * 看门狗事务：把超时的 DOWNLOADING 任务置为 FAILED，返回被标记的任务（含旧 token）。
+     */
+    @Transaction
+    suspend fun markStaleDownloadingTasksFailed(
+        staleBefore: Long,
+        now: Long,
+    ): List<StaleDownloadingTask> {
+        val stale = getStaleDownloadingTasks(staleBefore)
+        if (stale.isEmpty()) return emptyList()
+        markStaleDownloadingFailed(staleBefore = staleBefore, now = now)
+        return stale
+    }
+
+    /**
+     * 把超时的 DOWNLOADING 任务重置回 PENDING（清 token、重置调度时间与错误信息）。
+     */
+    @Query(
+        """
+    UPDATE downloadTask
+    SET status = :pendingStatus,
+        worker_token = NULL,
+        next_schedule_at = :now,
+        errorCode = 'NONE',
+        errorMessage = '',
+        updatedAt = :now
+    WHERE status = :downloadingStatus
+      AND updatedAt < :staleBefore
+"""
+    )
+    suspend fun resetStaleDownloadingToPendingInternal(
+        staleBefore: Long,
+        now: Long,
+        pendingStatus: DownloadStatus = DownloadStatus.PENDING,
+        downloadingStatus: DownloadStatus = DownloadStatus.DOWNLOADING,
+    ): Int
+
+    /** 重置超时 DOWNLOADING 任务的事务，返回被重置的任务（含旧 token）。 */
+    @Transaction
+    suspend fun resetStaleDownloadingToPending(
+        staleBefore: Long,
+        now: Long,
+    ): List<StaleDownloadingTask> {
+        val stale = getStaleDownloadingTasks(staleBefore)
+        if (stale.isEmpty()) return emptyList()
+        resetStaleDownloadingToPendingInternal(staleBefore = staleBefore, now = now)
+        return stale
+    }
+
+    /** 把全部 FAILED 任务重置回 PENDING（清错误信息与重试计数）。 */
+    @Query(
+        """
+    UPDATE downloadTask
+    SET status = :pendingStatus,
+        worker_token = NULL,
+        next_schedule_at = :now,
+        errorCode = 'NONE',
+        errorMessage = '',
+        retryCount = 0,
+        updatedAt = :now
+    WHERE status = :failedStatus
+"""
+    )
+    suspend fun resetFailedToPending(
+        now: Long,
+        pendingStatus: DownloadStatus = DownloadStatus.PENDING,
+        failedStatus: DownloadStatus = DownloadStatus.FAILED,
+    ): Int
+
+    /**
+     * 启动恢复专用：把全部 DOWNLOADING 任务重置回 PENDING。
+     * 与 [replaceStatus] 不同，这里会同时清空 `worker_token` 并重置 `next_schedule_at`，
+     * 否则残留的 token 会让旧 Worker 认领失败、槽位又一直被占用。
+     */
+    @Query(
+        """
+    UPDATE downloadTask
+    SET status = :pendingStatus,
+        worker_token = NULL,
+        next_schedule_at = :now,
+        errorCode = 'NONE',
+        errorMessage = '',
+        updatedAt = :now
+    WHERE status = :downloadingStatus
+"""
+    )
+    suspend fun resetInterruptedDownloadingTasks(
+        now: Long,
+        pendingStatus: DownloadStatus = DownloadStatus.PENDING,
+        downloadingStatus: DownloadStatus = DownloadStatus.DOWNLOADING,
+    ): Int
+
+    /**
+     * Worker 被停止/取消（约束不满足、系统回收、看门狗取消等）时，把自己持有的
+     * DOWNLOADING 任务释放回 PENDING，避免任务卡在 DOWNLOADING 直到 5 分钟看门狗超时。
+     *
+     * 仅当任务仍为 DOWNLOADING 且 `worker_token` 匹配时生效：
+     * 用户取消/暂停/删除、或已被看门狗标记 FAILED 时都不会被复活。
+     */
+    @Query(
+        """
+    UPDATE downloadTask
+    SET status = :pendingStatus,
+        worker_token = NULL,
+        next_schedule_at = :now,
+        errorCode = 'NONE',
+        errorMessage = '',
+        updatedAt = :now
+    WHERE id = :taskId
+      AND worker_token = :workerToken
+      AND status = :downloadingStatus
+"""
+    )
+    suspend fun releaseOwnedDownloadingTask(
+        taskId: String,
+        workerToken: String,
+        now: Long,
+        pendingStatus: DownloadStatus = DownloadStatus.PENDING,
+        downloadingStatus: DownloadStatus = DownloadStatus.DOWNLOADING,
+    ): Int
+
+    /**
+     * 轻量心跳：仅刷新 updatedAt，供长时间无进度更新的阶段（如拉取页列表）
+     * 避免被 5 分钟看门狗误判为卡死。
+     */
+    @Query(
+        """
+    UPDATE downloadTask
+    SET updatedAt = :now
+    WHERE id = :taskId
+      AND worker_token = :workerToken
+"""
+    )
+    suspend fun touchTaskOwned(
+        taskId: String,
+        workerToken: String,
+        now: Long,
+    ): Int
+
     @Query(
         """
     SELECT COALESCE(MAX(priority), 0)
@@ -446,6 +641,13 @@ interface DownloadTaskDao {
         return ClaimTaskOutcome.NoSlot
     }
 }
+
+/** [DownloadTaskDao.getStaleDownloadingTasks] 的查询结果：任务 ID + 认领时的 worker_token。 */
+data class StaleDownloadingTask(
+    val id: String,
+    @ColumnInfo(name = "worker_token")
+    val workerToken: String?,
+)
 
 /** [DownloadTaskDao.claimPendingTaskTransactionally] 的认领结果。 */
 sealed interface ClaimTaskOutcome {
