@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
@@ -42,6 +43,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -68,25 +71,32 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.shizq.bika.core.download.archive.ComicArchiveManager
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import com.shizq.bika.core.model.download.DownloadErrorCode
 import com.shizq.bika.core.model.download.DownloadStatus
 import com.shizq.bika.core.download.model.DownloadTask
+import com.shizq.bika.core.download.model.formatDownloadSpeed
 import com.shizq.bika.utils.TimeUtil
 
 @Composable
 fun DownloadListScreen(
     onBackClick: () -> Unit,
     onComicClick: (comicId: String, episodeOrder: Int) -> Unit,
+    onComicDetailClick: (comicId: String, coverUrl: String, title: String) -> Unit,
     viewModel: DownloadListViewModel = hiltViewModel()
 ) {
     val navState by viewModel.navState.collectAsStateWithLifecycle()
     val groupedComics by viewModel.groupedComics.collectAsStateWithLifecycle()
     val selectedComicEpisodes by viewModel.selectedComicEpisodes.collectAsStateWithLifecycle()
+    val downloadStats by viewModel.downloadStats.collectAsStateWithLifecycle()
+    val globalSpeedPagesPerSec by viewModel.globalSpeedPagesPerSec.collectAsStateWithLifecycle()
+    val selectedComicSpeed by viewModel.selectedComicSpeedPagesPerSec.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val currentComicId = (navState as? DownloadNavState.ComicDetail)?.comicId
     val isInDetail = currentComicId != null
@@ -323,6 +333,15 @@ fun DownloadListScreen(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    // 统计卡片跟随列表一起滚动，不固定在顶部
+                    item(key = "download_stats") {
+                        DownloadStatsBar(
+                            stats = downloadStats,
+                            speedPagesPerSec = globalSpeedPagesPerSec,
+                            onResetStuckTasks = viewModel::resetStuckTasks,
+                            onResetFailedTasks = viewModel::resetFailedTasks,
+                        )
+                    }
                     items(groupedComics, key = { it.comicId }) { group ->
                         ComicDownloadGroupItem(
                             group = group,
@@ -349,6 +368,8 @@ fun DownloadListScreen(
                     val completedCount =
                         selectedComicEpisodes.count { it.task.status == DownloadStatus.COMPLETED }
                     val hasFailedTasks = failedTasks.isNotEmpty()
+                    // 本地导入（CBZ/ZIP）没有服务端详情，不提供在线详情入口
+                    val isOnlineComic = !ComicArchiveManager.isLocalImportComicId(firstTask.comicId)
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -357,7 +378,20 @@ fun DownloadListScreen(
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                .then(
+                                    if (isOnlineComic) {
+                                        Modifier.clickable {
+                                            onComicDetailClick(
+                                                firstTask.comicId,
+                                                firstTask.coverUrl,
+                                                firstTask.comicTitle,
+                                            )
+                                        }
+                                    } else {
+                                        Modifier
+                                    }
+                                ),
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
                             )
@@ -379,7 +413,7 @@ fun DownloadListScreen(
                                         .background(MaterialTheme.colorScheme.surfaceVariant)
                                 )
                                 Spacer(modifier = Modifier.width(16.dp))
-                                Column {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = firstTask.comicTitle,
                                         style = MaterialTheme.typography.titleMedium,
@@ -398,6 +432,19 @@ fun DownloadListScreen(
                                         text = "已完成 $completedCount 个章节 · 已下载共 $downloadedPagesAll/$totalPagesAll 页",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = "速度 ${formatDownloadSpeed(selectedComicSpeed)} 页/秒",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (isOnlineComic) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = "书本详情",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -481,6 +528,109 @@ fun DownloadListScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+fun DownloadStatsBar(
+    stats: DownloadStats,
+    speedPagesPerSec: Float,
+    onResetStuckTasks: () -> Unit,
+    onResetFailedTasks: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            // 第一行：未完成统计 + 速度 + 操作菜单
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "未完成 ${stats.totalUnfinished} 个任务",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = "速度 ${formatDownloadSpeed(speedPagesPerSec)} 页/秒",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f)
+                )
+                Box {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = "更多操作"
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("重置卡死任务") },
+                            enabled = stats.stuckCount > 0,
+                            onClick = {
+                                menuExpanded = false
+                                onResetStuckTasks()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("重置失败任务") },
+                            enabled = stats.failed > 0,
+                            onClick = {
+                                menuExpanded = false
+                                onResetFailedTasks()
+                            }
+                        )
+                    }
+                }
+            }
+            // 第二行：分状态数量，单行紧凑排列不换行
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                StatusChip(
+                    text = "待下载 ${stats.pending}",
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+                StatusChip(
+                    text = "下载中 ${stats.downloading}",
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                StatusChip(
+                    text = "等待 ${stats.waitingForNetwork}",
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                )
+                StatusChip(
+                    text = "失败 ${stats.failed}",
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer
+                )
             }
         }
     }
@@ -748,10 +898,33 @@ fun DownloadTaskItem(
                     }
 
                     DownloadStatus.FAILED -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            StatusChip(
+                                text = "下载失败 (点击重试)",
+                                containerColor = MaterialTheme.colorScheme.errorContainer,
+                                contentColor = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            if (task.errorMessage.isNotBlank()) {
+                                Text(
+                                    text = task.errorMessage,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    DownloadStatus.WAITING_FOR_NETWORK -> {
                         StatusChip(
-                            text = "下载失败 (点击重试)",
-                            containerColor = MaterialTheme.colorScheme.errorContainer,
-                            contentColor = MaterialTheme.colorScheme.onErrorContainer
+                            text = if (task.errorCode == DownloadErrorCode.WIFI_REQUIRED) {
+                                "等待 Wi‑Fi"
+                            } else {
+                                "等待网络"
+                            },
+                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer
                         )
                     }
 

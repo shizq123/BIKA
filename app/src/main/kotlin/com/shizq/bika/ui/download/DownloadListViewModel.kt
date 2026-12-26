@@ -9,21 +9,28 @@ import com.shizq.bika.core.data.repository.ReadingHistoryRepository
 import com.shizq.bika.core.download.archive.ComicArchiveManager
 import com.shizq.bika.core.download.domain.DeleteDownloadTaskUseCase
 import com.shizq.bika.core.download.domain.MoveDownloadTaskToFrontUseCase
+import com.shizq.bika.core.download.model.DownloadSpeedTracker
 import com.shizq.bika.core.download.model.DownloadTask
+import com.shizq.bika.core.download.model.totalSpeedPagesPerSec
 import com.shizq.bika.core.download.repository.DownloadTaskRepository
 import com.shizq.bika.core.download.scheduler.DownloadScheduler
 import com.shizq.bika.core.message.MessageReporter
 import com.shizq.bika.core.message.UiText
 import com.shizq.bika.core.message.reportError
+import com.shizq.bika.core.message.reportInfo
+import com.shizq.bika.core.model.download.DownloadStatus
 import dagger.hilt.android.lifecycle.HiltViewModel
 import jakarta.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -129,6 +136,60 @@ class DownloadListViewModel @Inject constructor(
                 }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    // ---- 全局统计与速度（供一级统计栏 / 二级汇总卡片 / 通知） ----
+    private val speedTracker = DownloadSpeedTracker()
+    private val taskSpeeds = MutableStateFlow<Map<String, Float>>(emptyMap())
+
+    val downloadStats: StateFlow<DownloadStats> = tasks
+        .map { taskList -> DownloadStats.from(taskList) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DownloadStats())
+
+    val globalSpeedPagesPerSec: StateFlow<Float> = taskSpeeds
+        .map { speeds -> speeds.totalSpeedPagesPerSec() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0f)
+
+    val selectedComicSpeedPagesPerSec: StateFlow<Float> =
+        combine(taskSpeeds, tasks, selectedComicId) { speeds, taskList, comicId ->
+            if (comicId == null || speeds.isEmpty()) {
+                0f
+            } else {
+                taskList.asSequence()
+                    .filter { it.comicId == comicId && it.status == DownloadStatus.DOWNLOADING }
+                    .sumOf { task -> (speeds[task.id] ?: 0f).toDouble() }
+                    .toFloat()
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0f)
+
+    init {
+        // 约 1 秒采样一次 DOWNLOADING 任务的 downloadedPages，推导页/秒速度。
+        // 无下载中任务时停止采样并把速度归零。
+        viewModelScope.launch {
+            tasks.map { list -> list.any { it.status == DownloadStatus.DOWNLOADING } }
+                .distinctUntilChanged()
+                .collectLatest { hasDownloading ->
+                    if (!hasDownloading) {
+                        speedTracker.reset()
+                        taskSpeeds.value = emptyMap()
+                        return@collectLatest
+                    }
+                    while (true) {
+                        delay(SPEED_SAMPLE_INTERVAL_MS)
+                        val downloading = tasks.value
+                            .filter { it.status == DownloadStatus.DOWNLOADING }
+                        if (downloading.isEmpty()) {
+                            speedTracker.reset()
+                            taskSpeeds.value = emptyMap()
+                            break
+                        }
+                        taskSpeeds.value = speedTracker.sample(
+                            downloadingTasks = downloading,
+                            nowMs = System.currentTimeMillis(),
+                        )
+                    }
+                }
+        }
+    }
+
     init {
         // 如果当前详情页对应漫画的任务被删空，自动返回一级列表
         viewModelScope.launch {
@@ -193,6 +254,27 @@ class DownloadListViewModel @Inject constructor(
             comicArchiveManager.exportMultipleToZipByTasks(tasks, comicTitle)
         }
     }
+
+    /** 重置卡死任务：超时 DOWNLOADING + 全部 WAITING_FOR_NETWORK → PENDING */
+    fun resetStuckTasks() {
+        viewModelScope.launch {
+            val count = downloadScheduler.resetStuckTasks()
+            messageReporter.reportInfo(UiText.of("已重置 $count 个卡死/等待任务"))
+        }
+    }
+
+    /** 重置失败任务：全部 FAILED → PENDING */
+    fun resetFailedTasks() {
+        viewModelScope.launch {
+            val count = downloadScheduler.resetFailedTasks()
+            messageReporter.reportInfo(UiText.of("已重置 $count 个失败任务"))
+        }
+    }
+
+    companion object {
+        /** 速度采样间隔（毫秒） */
+        private const val SPEED_SAMPLE_INTERVAL_MS = 1_000L
+    }
 }
 
 /**
@@ -230,3 +312,28 @@ data class ComicDownloadGroup(
     val tasks: List<DownloadTask>,
     val readSummary: ComicReadSummary? = null,
 )
+
+/** 下载队列状态统计（供一级页顶部统计栏使用） */
+data class DownloadStats(
+    val pending: Int = 0,
+    val downloading: Int = 0,
+    val waitingForNetwork: Int = 0,
+    val failed: Int = 0,
+) {
+    /** 未完成总数：PENDING + DOWNLOADING + WAITING_FOR_NETWORK + FAILED */
+    val totalUnfinished: Int
+        get() = pending + downloading + waitingForNetwork + failed
+
+    /** 可被“重置卡死任务”处理的数量：DOWNLOADING + WAITING_FOR_NETWORK */
+    val stuckCount: Int
+        get() = downloading + waitingForNetwork
+
+    companion object {
+        fun from(tasks: List<DownloadTask>): DownloadStats = DownloadStats(
+            pending = tasks.count { it.status == DownloadStatus.PENDING },
+            downloading = tasks.count { it.status == DownloadStatus.DOWNLOADING },
+            waitingForNetwork = tasks.count { it.status == DownloadStatus.WAITING_FOR_NETWORK },
+            failed = tasks.count { it.status == DownloadStatus.FAILED },
+        )
+    }
+}

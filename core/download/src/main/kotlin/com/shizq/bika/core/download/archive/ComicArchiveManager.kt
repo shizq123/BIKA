@@ -46,6 +46,12 @@ class ComicArchiveManager @Inject constructor(
 ) {
     companion object {
         private const val TAG = "ComicArchiveManager"
+
+        /** 本地导入漫画（CBZ/ZIP）的 comicId 前缀：没有对应的服务端详情页。 */
+        const val LOCAL_IMPORT_COMIC_ID_PREFIX = "local_import_"
+
+        fun isLocalImportComicId(comicId: String): Boolean =
+            comicId.startsWith(LOCAL_IMPORT_COMIC_ID_PREFIX)
     }
 
     // ---- 本地文件访问 ----
@@ -93,7 +99,7 @@ class ComicArchiveManager @Inject constructor(
     /** 导入本地 CBZ/ZIP 漫画（挂起，供 importCbzAsync 内部调用） */
     private suspend fun importCbz(uri: Uri, fileName: String) = withContext(Dispatchers.IO) {
         val cleanName = fileName.substringBeforeLast(".")
-        val comicId = "local_import_${cleanName.hashCode().let { if (it < 0) -it else it }}"
+        val comicId = "$LOCAL_IMPORT_COMIC_ID_PREFIX${cleanName.hashCode().let { if (it < 0) -it else it }}"
         val episodeOrder = 1
         val taskId = "${comicId}_$episodeOrder"
         val dir = getEpisodeDir(comicId, episodeOrder)

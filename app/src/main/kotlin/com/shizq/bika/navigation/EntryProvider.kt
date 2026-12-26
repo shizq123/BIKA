@@ -265,6 +265,15 @@ fun EntryProviderScope<NavKey>.featureSection(
                         downloadedOnly = true
                     )
                 )
+            },
+            onComicDetailClick = { comicId, coverUrl, title ->
+                navigator.navigate(
+                    ConnectedRoute.UnitedDetailRoute(
+                        id = comicId,
+                        previewCoverUrl = coverUrl,
+                        previewTitle = title,
+                    )
+                )
             }
         )
     }
