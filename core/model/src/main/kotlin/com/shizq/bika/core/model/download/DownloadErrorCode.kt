@@ -27,6 +27,9 @@ enum class DownloadErrorCode {
     /** 任务被取消 */
     CANCELED,
 
+    /** 下载任务超过阈值无进度更新，被看门狗终止 */
+    TIMEOUT,
+
     /** 未知错误 */
     UNKNOWN,
 }

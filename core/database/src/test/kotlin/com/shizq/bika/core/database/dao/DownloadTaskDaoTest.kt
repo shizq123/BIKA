@@ -550,6 +550,184 @@ class DownloadTaskDaoTest {
         assertEquals(0, dao.updateProgressOwned("t1", "w1", 1, 10, now))
     }
 
+    // ── 看门狗 / 重置：修复 DOWNLOADING 卡死与 WAITING_FOR_NETWORK 永不恢复 ──
+
+    @Test
+    fun `看门狗只把超时的 DOWNLOADING 标为 FAILED 且不递增重试计数`() = runTest {
+        val staleAt = now - 6 * 60_000L
+        val freshAt = now - 60_000L
+        dao.upsert(
+            task("stale", status = DownloadStatus.DOWNLOADING, workerToken = "w1", createdAt = staleAt)
+                .copy(retryCount = 2),
+        )
+        dao.upsert(
+            task("fresh", status = DownloadStatus.DOWNLOADING, workerToken = "w2", createdAt = freshAt),
+        )
+        dao.upsert(
+            task("pending-stale", status = DownloadStatus.PENDING, createdAt = staleAt),
+        )
+
+        val timedOut = dao.markStaleDownloadingTasksFailed(staleBefore = now - 5 * 60_000L, now = now)
+
+        assertEquals(listOf("stale"), timedOut.map { it.id })
+        assertEquals("w1", timedOut.single().workerToken, "应带回旧 token 供上层取消具体 Work")
+        val stale = dao.getById("stale")!!
+        assertEquals(DownloadStatus.FAILED, stale.status)
+        assertEquals(DownloadErrorCode.TIMEOUT, stale.errorCode)
+        assertNull(stale.workerToken, "超时后必须释放 worker_token，否则并发槽位不释放")
+        assertEquals(2, stale.retryCount, "TIMEOUT 不应自动递增重试计数")
+
+        assertEquals(DownloadStatus.DOWNLOADING, dao.getById("fresh")!!.status)
+        assertEquals(DownloadStatus.PENDING, dao.getById("pending-stale")!!.status)
+    }
+
+    @Test
+    fun `重置卡死任务只重置超时的 DOWNLOADING 并清 token 与错误信息`() = runTest {
+        val staleAt = now - 6 * 60_000L
+        dao.upsert(
+            task("stale", status = DownloadStatus.DOWNLOADING, workerToken = "w1", createdAt = staleAt)
+                .copy(errorCode = DownloadErrorCode.NETWORK_UNAVAILABLE, errorMessage = "旧错误"),
+        )
+        dao.upsert(
+            task("fresh", status = DownloadStatus.DOWNLOADING, workerToken = "w2", createdAt = now - 60_000L),
+        )
+
+        val resetIds = dao.resetStaleDownloadingToPending(
+            staleBefore = now - 5 * 60_000L,
+            now = now,
+        )
+
+        assertEquals(listOf("stale"), resetIds.map { it.id })
+        assertEquals("w1", resetIds.single().workerToken)
+        val stale = dao.getById("stale")!!
+        assertEquals(DownloadStatus.PENDING, stale.status)
+        assertNull(stale.workerToken)
+        assertEquals(now, stale.nextScheduleAt)
+        assertEquals(DownloadErrorCode.NONE, stale.errorCode)
+        assertEquals("", stale.errorMessage)
+
+        // 5 分钟内有进度更新的任务不应被误重置
+        val fresh = dao.getById("fresh")!!
+        assertEquals(DownloadStatus.DOWNLOADING, fresh.status)
+        assertEquals("w2", fresh.workerToken)
+    }
+
+    @Test
+    fun `重置失败任务清错误信息与重试计数`() = runTest {
+        dao.upsert(
+            task("f1", status = DownloadStatus.FAILED, createdAt = now)
+                .copy(retryCount = 3, errorCode = DownloadErrorCode.HTTP_ERROR, errorMessage = "500"),
+        )
+        dao.upsert(task("p1", status = DownloadStatus.PENDING, createdAt = now))
+
+        assertEquals(1, dao.resetFailedToPending(now = now))
+
+        val failed = dao.getById("f1")!!
+        assertEquals(DownloadStatus.PENDING, failed.status)
+        assertEquals(0, failed.retryCount)
+        assertEquals(DownloadErrorCode.NONE, failed.errorCode)
+        assertEquals("", failed.errorMessage)
+        assertNull(failed.workerToken)
+        assertEquals(now, failed.nextScheduleAt)
+
+        // 原本就是 PENDING 的任务不受影响
+        assertEquals(DownloadStatus.PENDING, dao.getById("p1")!!.status)
+    }
+
+    @Test
+    fun `启动恢复重置全部 DOWNLOADING 并清 token 与调度时间`() = runTest {
+        dao.upsert(
+            task("d1", status = DownloadStatus.DOWNLOADING, workerToken = "w1", createdAt = now - 10_000L)
+                .copy(nextScheduleAt = 123, errorCode = DownloadErrorCode.IO_ERROR, errorMessage = "旧"),
+        )
+        dao.upsert(task("d2", status = DownloadStatus.DOWNLOADING, workerToken = "w2", createdAt = now))
+        dao.upsert(task("c1", status = DownloadStatus.COMPLETED, createdAt = now))
+
+        assertEquals(2, dao.resetInterruptedDownloadingTasks(now = now))
+
+        listOf("d1", "d2").forEach { id ->
+            val stored = dao.getById(id)!!
+            assertEquals(DownloadStatus.PENDING, stored.status, "$id 应回到 PENDING")
+            assertNull(stored.workerToken, "$id 的 worker_token 必须清空")
+            assertEquals(now, stored.nextScheduleAt, "$id 的 next_schedule_at 必须重置为 now")
+            assertEquals(DownloadErrorCode.NONE, stored.errorCode)
+            assertEquals("", stored.errorMessage)
+        }
+        assertEquals(DownloadStatus.COMPLETED, dao.getById("c1")!!.status)
+    }
+
+    @Test
+    fun `活跃任务查询只看可调度状态且不看退避时间`() = runTest {
+        // 只剩暂停/失败/完成/取消时不维持轮询
+        dao.upsert(task("p", status = DownloadStatus.PAUSED))
+        dao.upsert(task("f", status = DownloadStatus.FAILED))
+        dao.upsert(task("c", status = DownloadStatus.COMPLETED))
+        dao.upsert(task("x", status = DownloadStatus.CANCELED))
+        assertEquals(false, dao.hasTasksWithStatuses(schedulableStatusNames()))
+
+        // 远期退避的 PENDING 也算活跃（不按 next_schedule_at 过滤）
+        dao.upsert(task("future", status = DownloadStatus.PENDING, nextScheduleAt = now + 30 * 60_000L))
+        assertEquals(true, dao.hasTasksWithStatuses(schedulableStatusNames()))
+    }
+
+    @Test
+    fun `活跃任务查询覆盖下载中与等待网络`() = runTest {
+        dao.upsert(task("d", status = DownloadStatus.DOWNLOADING, workerToken = "w"))
+        assertEquals(true, dao.hasTasksWithStatuses(schedulableStatusNames()))
+
+        dao.deleteById("d")
+        dao.upsert(task("w", status = DownloadStatus.WAITING_FOR_NETWORK))
+        assertEquals(true, dao.hasTasksWithStatuses(schedulableStatusNames()))
+    }
+
+    private fun schedulableStatusNames() = listOf(
+        DownloadStatus.PENDING.name,
+        DownloadStatus.DOWNLOADING.name,
+        DownloadStatus.WAITING_FOR_NETWORK.name,
+    )
+
+    @Test
+    fun `Worker 被停止时释放自己持有的 DOWNLOADING 任务回 PENDING`() = runTest {
+        dao.upsert(
+            task("t1", status = DownloadStatus.DOWNLOADING, workerToken = "w1", createdAt = now - 10_000L),
+        )
+
+        assertEquals(1, dao.releaseOwnedDownloadingTask("t1", "w1", now))
+
+        val stored = dao.getById("t1")!!
+        assertEquals(DownloadStatus.PENDING, stored.status)
+        assertNull(stored.workerToken)
+        assertEquals(now, stored.nextScheduleAt)
+        assertEquals(DownloadErrorCode.NONE, stored.errorCode)
+        assertEquals("", stored.errorMessage)
+
+        // token 不匹配、或任务已不是 DOWNLOADING（用户取消/暂停/已被看门狗标为 FAILED）时不能复活
+        dao.upsert(
+            task("t2", status = DownloadStatus.DOWNLOADING, workerToken = "w2", createdAt = now),
+        )
+        assertEquals(0, dao.releaseOwnedDownloadingTask("t2", "other", now))
+        assertEquals(DownloadStatus.DOWNLOADING, dao.getById("t2")!!.status)
+
+        dao.upsert(
+            task("t3", status = DownloadStatus.CANCELED, workerToken = null, createdAt = now),
+        )
+        assertEquals(0, dao.releaseOwnedDownloadingTask("t3", "w3", now))
+        assertEquals(DownloadStatus.CANCELED, dao.getById("t3")!!.status)
+    }
+
+    @Test
+    fun `心跳只刷新持有 token 的任务的 updatedAt`() = runTest {
+        dao.upsert(
+            task("t1", status = DownloadStatus.DOWNLOADING, workerToken = "w1", createdAt = 1_000L),
+        )
+
+        assertEquals(1, dao.touchTaskOwned("t1", "w1", now))
+        assertEquals(now, dao.getById("t1")!!.updatedAt.toEpochMilliseconds())
+
+        assertEquals(0, dao.touchTaskOwned("t1", "other", now + 1))
+        assertEquals(now, dao.getById("t1")!!.updatedAt.toEpochMilliseconds())
+    }
+
     // ── 测试辅助 ────────────────────────────────────────────────────────
 
     private fun task(

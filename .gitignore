@@ -22,6 +22,7 @@ out/
 .gradle/
 build/
 .agents/
+.agent/
 .agent-teams/
 # Signing files
 .signing/

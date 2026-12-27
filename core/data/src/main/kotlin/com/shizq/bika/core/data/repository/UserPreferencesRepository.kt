@@ -46,6 +46,7 @@ interface UserPreferencesRepository {
     // ── 下载 ──
     suspend fun setDownloadOverWifiOnly(enabled: Boolean)
     suspend fun setMaxConcurrentDownloads(count: Int)
+    suspend fun setShowDownloadNotification(enabled: Boolean)
 
     // ── 网络 ──
     suspend fun updateDnsSettings(apiDns: Set<String>, imageDns: Set<String>, activeDnsLine: String)
