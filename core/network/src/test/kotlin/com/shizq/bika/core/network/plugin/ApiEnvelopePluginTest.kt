@@ -36,7 +36,7 @@ class ApiEnvelopePluginTest {
                 expiryCount++
             }.use { client ->
                 assertEquals(
-                    LoginResult.Rejected("用户名或密码错误"),
+                    LoginResult.Rejected("用户名或密码错误", code = status.value),
                     BikaDataSource(client).login("invalid", "wrong"),
                 )
                 assertEquals(0, expiryCount)

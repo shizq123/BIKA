@@ -15,15 +15,20 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.shizq.bika.core.data.repository.classifyRejectedAuth
 import com.shizq.bika.core.ui.wizard.Wizard
 import com.shizq.bika.core.ui.wizard.WizardStep
+import com.shizq.bika.ui.auth.AuthErrorBanner
+import com.shizq.bika.ui.auth.toUiModel
 
 @Composable
 fun RegistrationScreen(
     viewModel: RegistrationViewModel = hiltViewModel(),
-    onBackClick: () -> Unit
+    onBackClick: () -> Unit,
+    onNavigateToDnsSettings: () -> Unit = {},
 ) {
     val registrationUiState by viewModel.registrationState.collectAsStateWithLifecycle()
 
@@ -33,7 +38,10 @@ fun RegistrationScreen(
         securityQuestionsState = viewModel.securityQuestionsState,
         personalInfoState = viewModel.personalInfoState,
         onBackClick = onBackClick,
-        onCompleterClicked = viewModel::registerUser
+        onCompleterClicked = viewModel::registerUser,
+        onClearError = viewModel::clearError,
+        onNavigateToDnsSettings = onNavigateToDnsSettings,
+        onResetState = viewModel::resetState,
     )
 }
 
@@ -45,28 +53,28 @@ fun RegistrationContent(
     securityQuestionsState: SecurityQuestionsState,
     personalInfoState: PersonalInfoState,
     onBackClick: () -> Unit,
-    onCompleterClicked: () -> Unit
+    onCompleterClicked: () -> Unit,
+    onClearError: () -> Unit = {},
+    onNavigateToDnsSettings: () -> Unit = {},
+    onResetState: () -> Unit = {},
 ) {
     val context = LocalContext.current
     LaunchedEffect(registrationUiState) {
-        when (registrationUiState) {
-            RegistrationUiState.Loading,
-            RegistrationUiState.None -> {
-            }
-
-            is RegistrationUiState.Error -> {
-                val tip = when (val message = registrationUiState.message) {
-                    "email is already exist" -> "用户名已存在"
-                    "name is already exist" -> "昵称已存在"
-                    else -> "注册失败：$message"
-                }
-                Toast.makeText(
-                    context, tip, Toast.LENGTH_SHORT
-                ).show()
-            }
-
-            RegistrationUiState.Success -> onBackClick()
+        if (registrationUiState is RegistrationUiState.Success) {
+            Toast.makeText(context, "注册成功，请登录", Toast.LENGTH_SHORT).show()
+            onResetState()
+            onBackClick()
         }
+    }
+
+    val authError = (registrationUiState as? RegistrationUiState.Error)?.let { error ->
+        val failure = error.failure ?: classifyRejectedAuth(
+            isLogin = false,
+            code = null,
+            errorCode = null,
+            message = error.message,
+        )
+        failure.toUiModel(isLogin = false)
     }
 
     val steps = listOf(
@@ -75,7 +83,8 @@ fun RegistrationContent(
             content = { errorMessage ->
                 BasicInfoStep(
                     state = basicInfoState,
-                    errorMessage = errorMessage
+                    errorMessage = errorMessage,
+                    onFieldChanged = onClearError,
                 )
             },
             validate = {
@@ -87,7 +96,8 @@ fun RegistrationContent(
             content = { errorMessage ->
                 SecurityQuestionsStep(
                     state = securityQuestionsState,
-                    errorMessage = errorMessage
+                    errorMessage = errorMessage,
+                    onFieldChanged = onClearError,
                 )
             },
             validate = {
@@ -99,7 +109,8 @@ fun RegistrationContent(
             content = { errorMessage ->
                 PersonalInfoStep(
                     state = personalInfoState,
-                    errorMessage = errorMessage
+                    errorMessage = errorMessage,
+                    onFieldChanged = onClearError,
                 )
             },
             validate = {
@@ -121,6 +132,19 @@ fun RegistrationContent(
     ) { innerPadding ->
         Wizard(
             steps = steps,
+            isSubmitting = registrationUiState is RegistrationUiState.Loading,
+            submitErrorContent = if (authError != null) {
+                {
+                    AuthErrorBanner(
+                        error = authError,
+                        modifier = Modifier.padding(top = 12.dp),
+                        onOpenDnsSettings = onNavigateToDnsSettings,
+                        onDismiss = onClearError,
+                    )
+                }
+            } else {
+                null
+            },
             onComplete = onCompleterClicked,
             modifier = Modifier.padding(innerPadding)
         )

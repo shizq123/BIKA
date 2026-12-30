@@ -2,16 +2,15 @@ package com.shizq.bika.core.data.repository
 
 import com.shizq.bika.core.datastore.UserCredentialsDataSource
 import com.shizq.bika.core.network.BikaDataSource
-import com.shizq.bika.core.network.auth.SessionManager
 import com.shizq.bika.core.network.model.LoginResult
+import com.shizq.bika.core.network.model.RegistrationResult
+import com.shizq.bika.core.network.auth.SessionManager
 import jakarta.inject.Inject
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.int
-import kotlinx.serialization.json.jsonPrimitive
 
 class DefaultAuthRepository @Inject constructor(
     private val network: BikaDataSource,
@@ -49,12 +48,16 @@ class DefaultAuthRepository @Inject constructor(
             LoginOutcome.Success
         }
 
-        is LoginResult.Rejected -> LoginOutcome.Rejected(result.reason)
+        is LoginResult.Rejected -> LoginOutcome.Rejected(
+            reason = result.reason,
+            code = result.code,
+            errorCode = result.errorCode,
+        )
     }
 
     override suspend fun register(form: RegistrationForm): RegistrationOutcome {
         val questions = form.securityQuestions
-        val response = network.signUp(
+        val result = network.signUp(
             email = form.username,
             password = form.password,
             name = form.nickname,
@@ -67,21 +70,22 @@ class DefaultAuthRepository @Inject constructor(
             question3 = questions.getOrNull(2)?.question.orEmpty(),
             answer3 = questions.getOrNull(2)?.answer.orEmpty(),
         )
-        val code = response["code"]?.jsonPrimitive?.int
-        if (code != SUCCESS_CODE) {
-            val message = response["message"]?.jsonPrimitive?.content ?: "注册失败"
-            return RegistrationOutcome.Rejected(message)
+        return when (result) {
+            RegistrationResult.Success -> {
+                credentials.setUsername(form.username)
+                credentials.setPassword(form.password)
+                RegistrationOutcome.Success
+            }
+
+            is RegistrationResult.Rejected -> RegistrationOutcome.Rejected(
+                message = result.message,
+                code = result.code,
+                errorCode = result.errorCode,
+            )
         }
-        credentials.setUsername(form.username)
-        credentials.setPassword(form.password)
-        return RegistrationOutcome.Success
     }
 
     override suspend fun logout() {
         credentials.setToken(null)
-    }
-
-    private companion object {
-        const val SUCCESS_CODE = 200
     }
 }

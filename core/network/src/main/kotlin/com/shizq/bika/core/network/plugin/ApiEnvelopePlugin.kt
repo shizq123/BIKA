@@ -17,6 +17,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.serializer
 
@@ -57,18 +58,22 @@ val ApiEnvelopePlugin: ClientPlugin<ApiEnvelopeConfig> =
                 // 错误响应不包含目标业务类型，不能把 channel 当作转换结果返回。
                 // 只展示服务端 message；网关 HTML、空响应或损坏 JSON 使用状态码兜底。
                 val body = content.readRemaining().readString()
-                val message = try {
-                    val error = json.parseToJsonElement(body) as? JsonObject
-                    (error?.get("message") as? JsonPrimitive)
-                        ?.takeIf { it.isString }
-                        ?.content
-                        ?.takeIf { it.isNotBlank() }
+                val errorObj = try {
+                    json.parseToJsonElement(body) as? JsonObject
                 } catch (_: SerializationException) {
                     null
                 }
+                val message = (errorObj?.get("message") as? JsonPrimitive)
+                    ?.takeIf { it.isString }
+                    ?.content
+                    ?.takeIf { it.isNotBlank() }
+                val errorCode = (errorObj?.get("error") as? JsonPrimitive)
+                    ?.contentOrNull
+                    ?.takeIf { it.isNotBlank() }
                 throw ApiException(
-                    response.status.value,
-                    message ?: "请求失败（HTTP ${response.status.value}）",
+                    code = response.status.value,
+                    serverMessage = message ?: "请求失败（HTTP ${response.status.value}）",
+                    errorCode = errorCode,
                 )
             }
 
@@ -89,7 +94,7 @@ val ApiEnvelopePlugin: ClientPlugin<ApiEnvelopeConfig> =
                     throw UnauthorizedException(envelope.message)
                 }
                 if (envelope.code != HttpStatusCode.OK.value) {
-                    throw ApiException(envelope.code, envelope.message)
+                    throw ApiException(envelope.code, envelope.message, envelope.error)
                 }
                 return@transformResponseBody Unit
             }
@@ -106,7 +111,7 @@ val ApiEnvelopePlugin: ClientPlugin<ApiEnvelopeConfig> =
                 throw UnauthorizedException(decodedContent.message)
             }
             if (decodedContent.code != HttpStatusCode.OK.value) {
-                throw ApiException(decodedContent.code, decodedContent.message)
+                throw ApiException(decodedContent.code, decodedContent.message, decodedContent.error)
             }
             decodedContent.data
         }

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -49,6 +50,8 @@ import com.shizq.bika.core.ui.CircularProgressIndicator
 fun Wizard(
     steps: List<WizardStep>,
     modifier: Modifier = Modifier,
+    isSubmitting: Boolean = false,
+    submitErrorContent: (@Composable () -> Unit)? = null,
     onComplete: () -> Unit = {}
 ) {
     var currentStep by remember { mutableIntStateOf(0) }
@@ -58,6 +61,7 @@ fun Wizard(
     Column(
         modifier = modifier
             .fillMaxSize()
+            .imePadding()
             .padding(16.dp)
     ) {
         // 步骤指示器
@@ -130,6 +134,8 @@ fun Wizard(
             }
         }
 
+        submitErrorContent?.invoke()
+
         Spacer(modifier = Modifier.height(16.dp))
 
         // 导航按钮
@@ -137,11 +143,13 @@ fun Wizard(
             currentStep = currentStep,
             totalSteps = steps.size,
             isValidating = isValidating,
+            isSubmitting = isSubmitting,
             onPrevious = {
                 currentStep--
                 validationError = null
             },
             onNext = {
+                if (isValidating || isSubmitting) return@WizardNavigation
                 isValidating = true
                 when (val result = steps[currentStep].validate()) {
                     is ValidationResult.Success -> {
@@ -156,6 +164,7 @@ fun Wizard(
                 isValidating = false
             },
             onComplete = {
+                if (isValidating || isSubmitting) return@WizardNavigation
                 isValidating = true
                 when (val result = steps[currentStep].validate()) {
                     is ValidationResult.Success -> {
@@ -258,17 +267,19 @@ fun WizardNavigation(
     currentStep: Int,
     totalSteps: Int,
     isValidating: Boolean,
+    isSubmitting: Boolean = false,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onComplete: () -> Unit
 ) {
+    val busy = isValidating || isSubmitting
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         OutlinedButton(
             onClick = onPrevious,
-            enabled = currentStep > 0 && !isValidating
+            enabled = currentStep > 0 && !busy
         ) {
             Text("上一步")
         }
@@ -281,9 +292,9 @@ fun WizardNavigation(
                     onComplete()
                 }
             },
-            enabled = !isValidating
+            enabled = !busy
         ) {
-            if (isValidating) {
+            if (busy) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(16.dp),
                     strokeWidth = 2.dp,
@@ -291,7 +302,13 @@ fun WizardNavigation(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
             }
-            Text(if (currentStep < totalSteps - 1) "下一步" else "完成")
+            Text(
+                when {
+                    currentStep < totalSteps - 1 -> "下一步"
+                    isSubmitting -> "注册中..."
+                    else -> "完成"
+                }
+            )
         }
     }
 }
