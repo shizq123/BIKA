@@ -75,7 +75,8 @@ private const val QUESTION_COUNT = 3
 fun SecurityQuestionsStep(
     state: SecurityQuestionsState,
     errorMessage: String?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onFieldChanged: () -> Unit = {},
 ) {
     val focusManager = LocalFocusManager.current
 
@@ -97,9 +98,15 @@ fun SecurityQuestionsStep(
             SecurityQuestionItem(
                 questionNumber = index + 1,
                 question = question.question,
-                onQuestionChange = { state.updateQuestion(index, it) },
+                onQuestionChange = {
+                    state.updateQuestion(index, it)
+                    onFieldChanged()
+                },
                 answer = question.answer,
-                onAnswerChange = { state.updateAnswer(index, it) },
+                onAnswerChange = {
+                    state.updateAnswer(index, it)
+                    onFieldChanged()
+                },
                 isError = errorMessage != null && !state.isQuestionValid(index),
                 onQuestionNext = { focusManager.moveFocus(FocusDirection.Down) },
                 onAnswerNext = {
@@ -128,6 +135,9 @@ private fun SecurityQuestionItem(
     isLastQuestion: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val questionMissing = isError && question.isBlank()
+    val answerMissing = isError && answer.isBlank()
+
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -143,7 +153,12 @@ private fun SecurityQuestionItem(
             onValueChange = onQuestionChange,
             label = { Text("请输入一个安全问题") },
             placeholder = { Text("例如：您的宠物叫什么名字？") },
-            isError = isError && question.isBlank(),
+            supportingText = if (questionMissing) {
+                { Text("请输入第${questionNumber}个安全问题") }
+            } else {
+                null
+            },
+            isError = questionMissing,
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
             keyboardActions = KeyboardActions(onNext = { onQuestionNext() }),
@@ -154,7 +169,12 @@ private fun SecurityQuestionItem(
             value = answer,
             onValueChange = onAnswerChange,
             label = { Text("请输入答案") },
-            isError = isError && answer.isBlank(),
+            supportingText = if (answerMissing) {
+                { Text("请输入第${questionNumber}个安全问题的答案") }
+            } else {
+                null
+            },
+            isError = answerMissing,
             singleLine = true,
             keyboardOptions = KeyboardOptions(
                 imeAction = if (isLastQuestion) ImeAction.Done else ImeAction.Next

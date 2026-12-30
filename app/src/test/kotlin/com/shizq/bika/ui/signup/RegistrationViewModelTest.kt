@@ -1,6 +1,7 @@
 package com.shizq.bika.ui.signup
 
 import androidx.datastore.core.DataStore
+import com.shizq.bika.core.data.repository.AuthFailureKind
 import com.shizq.bika.core.datastore.CredentialsCipher
 import com.shizq.bika.core.datastore.UserCredentialsDataSource
 import com.shizq.bika.core.datastore.model.UserCredentials
@@ -22,6 +23,7 @@ import io.ktor.http.headersOf
 import io.ktor.http.withCharset
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.utils.io.charsets.Charsets
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -36,6 +38,7 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import java.io.IOException
+import java.net.UnknownHostException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -235,6 +238,7 @@ class RegistrationViewModelTest {
         val state = viewModel.registrationState.value
         assertIs<RegistrationUiState.Error>(state)
         assertEquals("email is already exist", state.message)
+        assertEquals(AuthFailureKind.USERNAME_EXISTS, state.failure?.kind)
     }
 
     @Test
@@ -262,5 +266,70 @@ class RegistrationViewModelTest {
         val state = viewModel.registrationState.value
         assertIs<RegistrationUiState.Error>(state)
         assertTrue(state.message.contains("Network unavailable"))
+        assertEquals(AuthFailureKind.NETWORK_UNAVAILABLE, state.failure?.kind)
+    }
+
+    @Test
+    fun `DNS异常归类为NETWORK_DNS且clearError只清除错误状态不清空表单`() = runTest(testDispatcher) {
+        val api = BikaDataSource(createTestClient {
+            throw IOException("dns", UnknownHostException("picaapi.picacomic.com"))
+        })
+        val viewModel = RegistrationViewModel(testAuthRepository(api, FakeUserCredentialsDataSource()))
+
+        viewModel.basicInfoState.email = "validuser1"
+        viewModel.basicInfoState.password = fixturePassword
+        viewModel.basicInfoState.nickname = "tester"
+        viewModel.securityQuestionsState.updateQuestion(0, "Q1")
+        viewModel.securityQuestionsState.updateAnswer(0, "A1")
+        viewModel.securityQuestionsState.updateQuestion(1, "Q2")
+        viewModel.securityQuestionsState.updateAnswer(1, "A2")
+        viewModel.securityQuestionsState.updateQuestion(2, "Q3")
+        viewModel.securityQuestionsState.updateAnswer(2, "A3")
+
+        viewModel.registerUser()
+        advanceUntilIdle()
+
+        val state = assertIs<RegistrationUiState.Error>(viewModel.registrationState.value)
+        assertEquals(AuthFailureKind.NETWORK_DNS, state.failure?.kind)
+
+        viewModel.clearError()
+        assertEquals(RegistrationUiState.None, viewModel.registrationState.value)
+        assertEquals("validuser1", viewModel.basicInfoState.email)
+        assertEquals(fixturePassword, viewModel.basicInfoState.password)
+    }
+
+    @Test
+    fun `提交进行中重复点击registerUser不会重复发起网络请求`() = runTest(testDispatcher) {
+        val gate = CompletableDeferred<Unit>()
+        val requestCount = AtomicInteger(0)
+        val api = BikaDataSource(createTestClient {
+            requestCount.incrementAndGet()
+            gate.await()
+            respond(
+                content = """{"code":200,"message":"success"}""",
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ContentType, "application/json")
+            )
+        })
+        val viewModel = RegistrationViewModel(testAuthRepository(api, FakeUserCredentialsDataSource()))
+
+        viewModel.basicInfoState.email = "validuser2"
+        viewModel.basicInfoState.password = fixturePassword
+        viewModel.basicInfoState.nickname = "tester"
+        viewModel.securityQuestionsState.updateQuestion(0, "Q1")
+        viewModel.securityQuestionsState.updateAnswer(0, "A1")
+        viewModel.securityQuestionsState.updateQuestion(1, "Q2")
+        viewModel.securityQuestionsState.updateAnswer(1, "A2")
+        viewModel.securityQuestionsState.updateQuestion(2, "Q3")
+        viewModel.securityQuestionsState.updateAnswer(2, "A3")
+
+        viewModel.registerUser()
+        assertEquals(RegistrationUiState.Loading, viewModel.registrationState.value)
+        viewModel.registerUser()
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(1, requestCount.get())
+        assertEquals(RegistrationUiState.Success, viewModel.registrationState.value)
     }
 }

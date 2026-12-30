@@ -16,8 +16,8 @@ android {
 
     defaultConfig {
         applicationId = "com.shizq.bika"
-        versionCode = 79
-        versionName = "1.11.28"
+        versionCode = 80
+        versionName = "1.11.29"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

@@ -20,6 +20,7 @@ import com.shizq.bika.core.network.model.NetworkBootstrapConfig
 import com.shizq.bika.core.network.model.NotificationsData
 import com.shizq.bika.core.network.model.ProfileData
 import com.shizq.bika.core.network.model.RecommendationData
+import com.shizq.bika.core.network.model.RegistrationResult
 import com.shizq.bika.core.network.model.Type
 import com.shizq.bika.core.network.plugin.ApiException
 import com.shizq.bika.core.network.plugin.ExpectRawResponse
@@ -32,13 +33,20 @@ import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.isSuccess
 import jakarta.inject.Inject
 import jakarta.inject.Singleton
 import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addAll
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.putJsonArray
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -112,11 +120,16 @@ class BikaDataSource @Inject constructor(
         } catch (e: CancellationException) {
             throw e
         } catch (e: UnauthorizedException) {
-            LoginResult.Rejected(e.message ?: "用户名或密码错误")
+            LoginResult.Rejected(
+                reason = e.message ?: "invalid email or password",
+                code = HttpStatusCode.Unauthorized.value,
+            )
         } catch (e: ApiException) {
-            LoginResult.Rejected(e.serverMessage)
-        } catch (e: Exception) {
-            LoginResult.Rejected(e.message ?: "登录失败")
+            LoginResult.Rejected(
+                reason = e.serverMessage,
+                code = e.code,
+                errorCode = e.errorCode,
+            )
         }
     }
 
@@ -317,7 +330,7 @@ class BikaDataSource @Inject constructor(
         answer2: String,
         question3: String,
         answer3: String,
-    ): JsonObject {
+    ): RegistrationResult {
         val body = buildJsonObject {
             put("email", JsonPrimitive(email))
             put("password", JsonPrimitive(password))
@@ -331,10 +344,45 @@ class BikaDataSource @Inject constructor(
             put("question3", JsonPrimitive(question3))
             put("answer3", JsonPrimitive(answer3))
         }
-        return client.post("auth/register") {
+        val response = client.post("auth/register") {
             attributes.put(ExpectRawResponse, Unit)
+            attributes.put(SkipSessionExpiry, Unit)
             setBody(body)
-        }.body()
+        }
+        val rawText = response.bodyAsText()
+        val jsonObj = parseJsonObjectOrThrow(rawText, response.status)
+
+        val code = (jsonObj["code"] as? JsonPrimitive)?.intOrNull ?: response.status.value
+        val message = (jsonObj["message"] as? JsonPrimitive)
+            ?.takeIf { it.isString }
+            ?.content
+            ?.takeIf { it.isNotBlank() }
+        val errorCode = (jsonObj["error"] as? JsonPrimitive)
+            ?.contentOrNull
+            ?.takeIf { it.isNotBlank() }
+
+        return if (code == HttpStatusCode.OK.value) {
+            RegistrationResult.Success
+        } else {
+            RegistrationResult.Rejected(
+                message = message ?: "请求失败（HTTP $code）",
+                code = code,
+                errorCode = errorCode,
+            )
+        }
+    }
+
+    private fun parseJsonObjectOrThrow(rawText: String, status: HttpStatusCode): JsonObject {
+        val parseResult = runCatching { Json.parseToJsonElement(rawText) as? JsonObject }
+        parseResult.getOrNull()?.let { return it }
+        if (!status.isSuccess()) {
+            throw ApiException(
+                code = status.value,
+                serverMessage = "请求失败（HTTP ${status.value}）",
+            )
+        }
+        throw parseResult.exceptionOrNull()
+            ?: SerializationException("Empty or non-object registration response")
     }
 
     /** 获取当前用户发表过的评论列表（原名 mineComment 是名词短语，不是动作，且 "mine" 有"挖矿"的歧义）。 */

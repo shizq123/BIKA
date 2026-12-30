@@ -26,7 +26,7 @@ class LoginStateMachineFactory @Inject constructor(
                         copy(
                             username = it.username,
                             usernameIsEmpty = it.username.isEmpty(),
-                            errorMessage = null
+                            error = null,
                         )
                     }
                 }
@@ -36,7 +36,7 @@ class LoginStateMachineFactory @Inject constructor(
                         copy(
                             password = it.password,
                             passwordIsEmpty = it.password.isEmpty(),
-                            errorMessage = null
+                            error = null,
                         )
                     }
                 }
@@ -46,13 +46,10 @@ class LoginStateMachineFactory @Inject constructor(
                 }
 
                 on<LoginAction.ClearError> {
-                    val rememberPassword = snapshot.rememberPassword
-                    val password = snapshot.password
                     mutate {
                         copy(
                             isSuccess = false,
-                            password = if (rememberPassword) password else "",
-                            errorMessage = null
+                            error = null,
                         )
                     }
                 }
@@ -74,21 +71,26 @@ class LoginStateMachineFactory @Inject constructor(
                         is AuthState.Authenticating -> mutate {
                             copy(
                                 isAuthenticating = true,
-                                errorMessage = null
+                                error = null,
+                                usernameIsEmpty = username.isBlank(),
+                                passwordIsEmpty = password.isEmpty(),
                             )
                         }
 
                         is AuthState.Success -> mutate {
                             copy(
                                 isAuthenticating = false,
-                                isSuccess = true
+                                isSuccess = true,
+                                error = null,
                             )
                         }
 
                         is AuthState.Error -> mutate {
                             copy(
                                 isAuthenticating = false,
-                                errorMessage = childState.message
+                                error = childState.error,
+                                usernameIsEmpty = username.isBlank(),
+                                passwordIsEmpty = password.isEmpty(),
                             )
                         }
                     }

@@ -3,8 +3,10 @@ package com.shizq.bika.ui.signup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -100,40 +102,68 @@ class BasicInfoState {
 fun BasicInfoStep(
     state: BasicInfoState,
     errorMessage: String?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onFieldChanged: () -> Unit = {},
 ) {
     val focusManager = LocalFocusManager.current
+    val scrollState = rememberScrollState()
+    val nicknameError = if (errorMessage != null || state.nicknameTouched) {
+        (state.validateNickname() as? ValidationResult.Error)?.message
+    } else {
+        null
+    }
+    val usernameError = if (errorMessage != null || state.usernameTouched) {
+        (state.validateUsername() as? ValidationResult.Error)?.message
+    } else {
+        null
+    }
+    val passwordError = if (errorMessage != null || state.passwordTouched) {
+        (state.validatePassword() as? ValidationResult.Error)?.message
+    } else {
+        null
+    }
 
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .verticalScroll(scrollState),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         SignUpTextField(
             value = state.nickname,
-            onValueChange = { state.nickname = it },
+            onValueChange = {
+                state.nickname = it
+                onFieldChanged()
+            },
             label = "昵称",
-            supportingText = "2-50个字符",
-            isError = errorMessage != null && state.validateNickname() is ValidationResult.Error,
+            supportingText = nicknameError ?: "2-50个字符",
+            isError = nicknameError != null,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
             keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) })
         )
 
         SignUpTextField(
             value = state.email,
-            onValueChange = { state.email = it },
+            onValueChange = {
+                state.email = it
+                onFieldChanged()
+            },
             label = "用户名",
-            supportingText = "用户名不能包含特殊符号",
-            isError = errorMessage != null && state.validateUsername() is ValidationResult.Error,
+            supportingText = usernameError ?: "仅支持英文字母和数字（勿填邮箱）",
+            isError = usernameError != null,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
             keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) })
         )
 
         SignUpTextField(
             value = state.password,
-            onValueChange = { state.password = it },
+            onValueChange = {
+                state.password = it
+                onFieldChanged()
+            },
             label = "密码",
-            supportingText = "至少8个字符",
-            isError = errorMessage != null && state.validatePassword() is ValidationResult.Error,
+            supportingText = passwordError ?: "至少8个字符",
+            isError = passwordError != null,
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Password,
                 imeAction = ImeAction.Done

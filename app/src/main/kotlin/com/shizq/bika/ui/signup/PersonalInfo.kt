@@ -5,8 +5,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material3.CardDefaults
@@ -103,29 +105,41 @@ class PersonalInfoState {
 fun PersonalInfoStep(
     state: PersonalInfoState,
     errorMessage: String?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onFieldChanged: () -> Unit = {},
 ) {
+    val birthdayError = errorMessage != null && state.validate() is ValidationResult.Error
+    val scrollState = rememberScrollState()
+
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .verticalScroll(scrollState),
         verticalArrangement = Arrangement.spacedBy(24.dp)
     ) {
         BirthdaySelector(
             birthday = state.birthday,
             onBirthdayClick = { state.showDatePicker = true },
             age = state.age,
-            isError = errorMessage != null
+            isError = birthdayError
         )
 
         GenderSelector(
             selectedGender = state.gender,
-            onGenderSelected = { state.gender = it }
+            onGenderSelected = {
+                state.gender = it
+                onFieldChanged()
+            }
         )
     }
 
     if (state.showDatePicker) {
         BirthdayDatePickerDialog(
             initialDate = state.birthday,
-            onDateSelected = { state.birthday = it },
+            onDateSelected = {
+                state.birthday = it
+                onFieldChanged()
+            },
             onDismiss = { state.showDatePicker = false }
         )
     }
@@ -241,9 +255,13 @@ private fun BirthdaySelector(
         }
 
         Text(
-            text = "您必须年满18岁才能注册",
+            text = if (isError) "年龄未满18岁，无法注册" else "您必须年满18岁才能注册",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = if (isError) {
+                MaterialTheme.colorScheme.error
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            }
         )
     }
 }

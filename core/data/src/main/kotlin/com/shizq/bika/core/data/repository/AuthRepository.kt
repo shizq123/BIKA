@@ -46,14 +46,34 @@ sealed interface LoginOutcome {
     data object Success : LoginOutcome
 
     /** @property reason 服务端给出的拒绝原因（原文，未本地化） */
-    data class Rejected(val reason: String) : LoginOutcome
+    data class Rejected(
+        val reason: String,
+        val code: Int? = null,
+        val errorCode: String? = null,
+        val failure: AuthFailure = classifyRejectedAuth(
+            isLogin = true,
+            code = code,
+            errorCode = errorCode,
+            message = reason,
+        ),
+    ) : LoginOutcome
 }
 
 sealed interface RegistrationOutcome {
     data object Success : RegistrationOutcome
 
     /** @property message 服务端给出的失败说明 */
-    data class Rejected(val message: String) : RegistrationOutcome
+    data class Rejected(
+        val message: String,
+        val code: Int? = null,
+        val errorCode: String? = null,
+        val failure: AuthFailure = classifyRejectedAuth(
+            isLogin = false,
+            code = code,
+            errorCode = errorCode,
+            message = message,
+        ),
+    ) : RegistrationOutcome
 }
 
 /**

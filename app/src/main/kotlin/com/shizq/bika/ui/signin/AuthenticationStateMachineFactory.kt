@@ -6,12 +6,14 @@ import com.freeletics.flowredux2.ChangeableState
 import com.freeletics.flowredux2.ChangedState
 import com.freeletics.flowredux2.FlowReduxStateMachineFactory
 import com.freeletics.flowredux2.initializeWith
+import com.shizq.bika.core.data.repository.AuthFailure
+import com.shizq.bika.core.data.repository.AuthFailureKind
 import com.shizq.bika.core.data.repository.AuthRepository
 import com.shizq.bika.core.data.repository.LoginOutcome
+import com.shizq.bika.core.data.repository.classifyAuthThrowable
+import com.shizq.bika.ui.auth.AuthErrorUiModel
+import com.shizq.bika.ui.auth.toUiModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import java.io.IOException
-import java.net.SocketTimeoutException
-import java.net.UnknownHostException
 import kotlin.coroutines.cancellation.CancellationException
 
 class AuthenticationStateMachineFactory(
@@ -32,30 +34,26 @@ class AuthenticationStateMachineFactory(
     private suspend fun ChangeableState<AuthState.Authenticating>.performLogin(): ChangedState<AuthState> {
         return try {
             if (username.isBlank() || password.isEmpty()) {
-                return override { AuthState.Error("账号和密码不能为空") }
+                return override {
+                    AuthState.Error(
+                        AuthFailure(AuthFailureKind.EMPTY_CREDENTIALS).toUiModel(isLogin = true),
+                    )
+                }
             }
 
             // 凭证落盘与会话闸门重置都在仓储里完成（且不受调用方取消影响）
-            when (val outcome = authRepository.login(username, password, rememberPassword)) {
+            when (val outcome = authRepository.login(username.trim(), password, rememberPassword)) {
                 LoginOutcome.Success -> override { AuthState.Success }
 
-                is LoginOutcome.Rejected -> {
-                    val errorMsg = when (outcome.reason) {
-                        "invalid email or password" -> "用户名或密码错误"
-                        else -> outcome.reason
-                    }
-                    override { AuthState.Error(errorMsg) }
+                is LoginOutcome.Rejected -> override {
+                    AuthState.Error(outcome.failure.toUiModel(isLogin = true))
                 }
             }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            val userFriendlyMessage = when (e) {
-                is UnknownHostException -> "无网络连接，请检查网络设置"
-                is SocketTimeoutException -> "网络请求超时，请稍后重试"
-                is IOException -> "网络连接异常"
-                else -> "未知系统错误"
+            override {
+                AuthState.Error(classifyAuthThrowable(e, isLogin = true).toUiModel(isLogin = true))
             }
-            override { AuthState.Error(userFriendlyMessage) }
         }
     }
 }
@@ -63,5 +61,5 @@ class AuthenticationStateMachineFactory(
 sealed interface AuthState {
     data object Authenticating : AuthState
     data object Success : AuthState
-    data class Error(val message: String) : AuthState
+    data class Error(val error: AuthErrorUiModel) : AuthState
 }

@@ -53,6 +53,7 @@ import com.shizq.bika.ui.signup.RegistrationScreen
 
 fun EntryProviderScope<NavKey>.authenticationSection(
     navigateToRegister: () -> Unit,
+    navigateToDnsSettings: () -> Unit = {},
     onBackClick: () -> Unit,
     useAnimation: Boolean = true
 ) {
@@ -60,13 +61,22 @@ fun EntryProviderScope<NavKey>.authenticationSection(
         LoginScreen(
             onNavigateToSignUp = navigateToRegister,
             onNavigateToForgotPassword = {},
-            onNavigateToDashboard = {}
+            onNavigateToDashboard = {},
+            onNavigateToDnsSettings = navigateToDnsSettings,
         )
     }
     entry<AuthenticationRoute.RegisterRoute>(
         metadata = slideTransitionMetadata(useAnimation)
     ) {
         RegistrationScreen(
+            onBackClick = onBackClick,
+            onNavigateToDnsSettings = navigateToDnsSettings,
+        )
+    }
+    entry<AuthenticationRoute.DnsSettingsRoute>(
+        metadata = slideTransitionMetadata(useAnimation)
+    ) {
+        DnsSettingsScreen(
             onBackClick = onBackClick
         )
     }

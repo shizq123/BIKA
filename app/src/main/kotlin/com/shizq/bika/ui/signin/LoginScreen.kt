@@ -1,6 +1,11 @@
 package com.shizq.bika.ui.signin
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,10 +15,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Visibility
@@ -53,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shizq.bika.core.ui.CircularProgressIndicator
+import com.shizq.bika.ui.auth.AuthErrorBanner
 
 @Composable
 fun LoginScreen(
@@ -60,6 +69,7 @@ fun LoginScreen(
     onNavigateToDashboard: () -> Unit,
     onNavigateToSignUp: () -> Unit,
     onNavigateToForgotPassword: () -> Unit,
+    onNavigateToDnsSettings: () -> Unit = {},
 ) {
     val loginState by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -72,13 +82,6 @@ fun LoginScreen(
         }
     }
 
-    LaunchedEffect(loginState.errorMessage) {
-        if (!loginState.errorMessage.isNullOrBlank()) {
-            Toast.makeText(context, loginState.errorMessage, Toast.LENGTH_SHORT).show()
-            viewModel.dispatch(LoginAction.ClearError)
-        }
-    }
-
     LoginContent(
         loginState = loginState,
         onRememberPasswordChange = { viewModel.dispatch(LoginAction.ToggleRememberPassword(it)) },
@@ -87,6 +90,7 @@ fun LoginScreen(
             onNavigateToForgotPassword()
             Toast.makeText(context, "功能暂不可用", Toast.LENGTH_SHORT).show()
         },
+        onNavigateToDnsSettings = onNavigateToDnsSettings,
         dispatch = viewModel::dispatch,
     )
 }
@@ -99,6 +103,7 @@ fun LoginContent(
     onRememberPasswordChange: (Boolean) -> Unit = {},
     onNavigateToSignUp: () -> Unit = {},
     onNavigateToForgotPassword: () -> Unit = {},
+    onNavigateToDnsSettings: () -> Unit = {},
     dispatch: (LoginAction) -> Unit,
 ) {
     val passwordFocusRequester = remember { FocusRequester() }
@@ -114,10 +119,12 @@ fun LoginContent(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .imePadding()
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 24.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -204,7 +211,23 @@ fun LoginContent(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(32.dp))
+                Spacer(modifier = Modifier.height(20.dp))
+
+                AnimatedVisibility(
+                    visible = loginState.error != null,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut(),
+                ) {
+                    loginState.error?.let { error ->
+                        AuthErrorBanner(
+                            error = error,
+                            onOpenDnsSettings = onNavigateToDnsSettings,
+                            onDismiss = { dispatch(LoginAction.ClearError) },
+                            modifier = Modifier.padding(bottom = 16.dp),
+                        )
+                    }
+                }
+
                 Button(
                     onClick = {
                         dispatch(LoginAction.SubmitLogin)
@@ -259,7 +282,18 @@ fun LoginContent(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(128.dp))
+                TextButton(
+                    onClick = onNavigateToDnsSettings,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "连不上服务器？切换直连线路",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(48.dp))
             }
         }
     }
@@ -302,6 +336,11 @@ fun EmailTextField(
                 Text(
                     "用户名不能为空",
                     color = MaterialTheme.colorScheme.error
+                )
+            } else {
+                Text(
+                    "新注册账号请填写用户名（老账号可填邮箱）",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         },

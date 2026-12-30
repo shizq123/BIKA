@@ -11,7 +11,25 @@ import kotlinx.serialization.Serializable
  */
 sealed interface LoginResult {
     data class Success(val token: String) : LoginResult
-    data class Rejected(val reason: String) : LoginResult
+    data class Rejected(
+        val reason: String,
+        val code: Int? = null,
+        val errorCode: String? = null,
+    ) : LoginResult
+}
+
+/**
+ * 注册结果：注册成功或被服务端以业务方式拒绝（如用户名/昵称已存在）。
+ *
+ * 与 [LoginResult] 一致，网络层/传输层异常以及非 JSON 异常响应照常向上抛出。
+ */
+sealed interface RegistrationResult {
+    data object Success : RegistrationResult
+    data class Rejected(
+        val message: String,
+        val code: Int? = null,
+        val errorCode: String? = null,
+    ) : RegistrationResult
 }
 
 /** `auth/sign-in` 信封 `data` 字段的载荷形状。 */

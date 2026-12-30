@@ -151,6 +151,9 @@ fun BikaApp(
                                 navigateToRegister = {
                                     navigator.navigate(AuthenticationRoute.RegisterRoute)
                                 },
+                                navigateToDnsSettings = {
+                                    navigator.navigate(AuthenticationRoute.DnsSettingsRoute)
+                                },
                                 onBackClick = navigator::goBackAuthentication,
                                 useAnimation = usePredictiveBack,
                             )

@@ -20,6 +20,9 @@ data object AuthenticationRoute {
 
     @Serializable
     data object RegisterRoute : Authentication
+
+    @Serializable
+    data object DnsSettingsRoute : Authentication
 }
 
 /**
