@@ -4,10 +4,12 @@ import com.android.build.api.dsl.CommonExtension
 import org.gradle.api.JavaVersion
 import org.gradle.api.Project
 import org.gradle.api.plugins.JavaPluginExtension
+import org.gradle.api.tasks.testing.Test
 import org.gradle.jvm.toolchain.JavaLanguageVersion
 import org.gradle.kotlin.dsl.assign
 import org.gradle.kotlin.dsl.configure
 import org.gradle.kotlin.dsl.extra
+import org.gradle.kotlin.dsl.withType
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinAndroidProjectExtension
 import org.jetbrains.kotlin.gradle.dsl.KotlinBaseExtension
@@ -46,6 +48,28 @@ internal fun Project.configureKotlinAndroid(
     }
 
     configureKotlin<KotlinAndroidProjectExtension>()
+    configureRobolectricMirror()
+}
+
+/**
+ * Configure Robolectric's runtime Maven artifact repository on CI.
+ *
+ * `settings.gradle.kts` mirrors only Gradle dependency resolution; Robolectric downloads
+ * `android-all-instrumented` directly from `repo1.maven.org` inside the forked test JVM,
+ * which frequently fails with HTTP 429 on GitHub Actions shared egress IPs.
+ */
+private fun Project.configureRobolectricMirror() {
+    val explicitRepoUrl = providers.systemProperty("robolectric.dependency.repo.url").orNull
+    val repoUrl = explicitRepoUrl ?: providers.environmentVariable("CI")
+        .map { "https://maven-central.storage-download.googleapis.com/maven2" }
+        .orNull
+    if (repoUrl != null) {
+        tasks.withType<Test>().configureEach {
+            if (!systemProperties.containsKey("robolectric.dependency.repo.url")) {
+                systemProperty("robolectric.dependency.repo.url", repoUrl)
+            }
+        }
+    }
 }
 
 /**

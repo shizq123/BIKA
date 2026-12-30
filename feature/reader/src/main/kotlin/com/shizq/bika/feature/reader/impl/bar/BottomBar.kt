@@ -9,9 +9,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
@@ -28,6 +35,8 @@ import androidx.compose.ui.unit.dp
  * 1. 进度行: [progressIndicator] (左) + [progressSlider] (右)
  * 2. 操作行: [startActions] (左) + [middleActions] (中) + [endActions] (右)
  *
+ * @param windowInsets 底部安全区边距，默认读取忽略显隐状态的导航栏与异形屏底部区域，
+ *   确保菜单显隐动画期间操作栏始终位于三键导航栏上方，同时背景延伸至屏幕底部。
  * @param startActions 最左侧的操作按钮 (例如: 目录, 设置)
  * @param middleActions 中间的操作按钮 (例如: 上一话, 下一话)
  * @param endActions 最右侧的操作按钮 (例如: 画面设置, 翻页模式)
@@ -37,6 +46,9 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun BottomBar(
     modifier: Modifier = Modifier,
+    windowInsets: WindowInsets = WindowInsets.navigationBarsIgnoringVisibility
+        .union(WindowInsets.displayCutout)
+        .only(WindowInsetsSides.Bottom),
     progressIndicator: @Composable () -> Unit,
     progressSlider: @Composable BoxScope.() -> Unit,
     startActions: @Composable RowScope.() -> Unit = {},
@@ -50,6 +62,7 @@ fun BottomBar(
         Column(
             Modifier
                 .clickable(remember { MutableInteractionSource() }, null, onClick = {})
+                .windowInsetsPadding(windowInsets)
                 .padding(vertical = 4.dp),
         ) {
             Row(

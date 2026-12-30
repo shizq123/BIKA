@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -50,6 +51,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.SuggestionChipDefaults
 import androidx.compose.material3.Text
@@ -244,71 +246,24 @@ fun DownloadListScreen(
         },
         bottomBar = {
             if (isInDetail) {
-                if (isSelectMode) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        Button(
-                            onClick = { showBatchDeleteDialog = true },
-                            enabled = selectedCompletedTasks.isNotEmpty(),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.error,
-                                contentColor = MaterialTheme.colorScheme.onError
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(50.dp)
-                        ) {
-                            Text(
-                                "删除选中 (${selectedCompletedTasks.size})",
-                                fontWeight = FontWeight.Bold
-                            )
+                DownloadDetailBottomBar(
+                    isSelectMode = isSelectMode,
+                    selectedCount = selectedCompletedTasks.size,
+                    hasCompletedTask = firstCompletedTask != null,
+                    onBatchDeleteClick = { showBatchDeleteDialog = true },
+                    onBatchExportClick = {
+                        viewModel.exportMultipleToZip(
+                            tasks = selectedCompletedTasks,
+                            comicTitle = selectedComicTitle
+                        )
+                        exitSelectMode()
+                    },
+                    onStartReadClick = {
+                        firstCompletedTask?.let {
+                            onComicClick(it.comicId, it.episodeOrder)
                         }
-                        Button(
-                            onClick = {
-                                viewModel.exportMultipleToZip(
-                                    tasks = selectedCompletedTasks,
-                                    comicTitle = selectedComicTitle
-                                )
-                                exitSelectMode()
-                            },
-                            enabled = selectedCompletedTasks.isNotEmpty(),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(50.dp)
-                        ) {
-                            Text("打包归档", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Button(
-                            onClick = {
-                                firstCompletedTask?.let {
-                                    onComicClick(it.comicId, it.episodeOrder)
-                                }
-                            },
-                            enabled = firstCompletedTask != null,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(50.dp)
-                        ) {
-                            Text(
-                                text = if (firstCompletedTask != null) "开始阅读" else "下载完成后即可阅读",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp
-                            )
-                        }
-                    }
-                }
+                    },
+                )
             }
         }
     ) { paddingValues ->
@@ -955,6 +910,79 @@ fun DownloadTaskItem(
                         imageVector = Icons.Default.Delete,
                         contentDescription = "Delete",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun DownloadDetailBottomBar(
+    isSelectMode: Boolean,
+    selectedCount: Int,
+    hasCompletedTask: Boolean,
+    onBatchDeleteClick: () -> Unit,
+    onBatchExportClick: () -> Unit,
+    onStartReadClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier,
+        tonalElevation = 3.dp,
+        shadowElevation = 3.dp,
+    ) {
+        val contentModifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(16.dp)
+        if (isSelectMode) {
+            Row(
+                modifier = contentModifier,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Button(
+                    onClick = onBatchDeleteClick,
+                    enabled = selectedCount > 0,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(50.dp)
+                ) {
+                    Text(
+                        "删除选中 ($selectedCount)",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Button(
+                    onClick = onBatchExportClick,
+                    enabled = selectedCount > 0,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(50.dp)
+                ) {
+                    Text("打包归档", fontWeight = FontWeight.Bold)
+                }
+            }
+        } else {
+            Box(
+                modifier = contentModifier,
+                contentAlignment = Alignment.Center
+            ) {
+                Button(
+                    onClick = onStartReadClick,
+                    enabled = hasCompletedTask,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                ) {
+                    Text(
+                        text = if (hasCompletedTask) "开始阅读" else "下载完成后即可阅读",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp
                     )
                 }
             }

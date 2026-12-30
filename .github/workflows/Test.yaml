@@ -43,6 +43,16 @@ jobs:
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
           build-scan-publish: false
 
+      # Robolectric 运行时把 android-all-instrumented 下载到 ~/.m2/repository，
+      # setup-gradle 只缓存 ~/.gradle/caches，这里单独缓存避免每次 CI 重新拉包
+      - name: Cache Robolectric artifacts
+        uses: actions/cache@v5
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: robolectric-android-all-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'build-logic/convention/src/main/kotlin/com.shizq.bika/KotlinAndroid.kt') }}
+          restore-keys: |
+            robolectric-android-all-${{ runner.os }}-
+
       # --continue：一个模块失败后继续跑其余模块，一次运行就能看到全部失败
       - name: Run unit tests
         run: ./gradlew testDebugUnitTest --continue
